@@ -11,7 +11,7 @@
  *    (o muévala allí después de crearla).
  *    Nómbrela: "Censo Iglesia Echaurren 80"
  * 
- * 3. En la fila 1, escriba estos encabezados (uno por celda, de A a M):
+ * 3. En la fila 1, escriba estos encabezados (uno por celda, de A a P):
  *    A: Fecha Registro
  *    B: Tipo
  *    C: Iglesia Origen
@@ -25,7 +25,10 @@
  *    K: Hijos
  *    L: Bautizado
  *    M: Fecha Conversión
- * 
+ *    N: Teléfono
+ *    O: Email
+ *    P: Ministerio
+ *
  * 4. Vaya a: Extensiones → Apps Script
  * 
  * 5. Borre todo el código que aparece y pegue TODO el código 
@@ -83,7 +86,7 @@ function doPost(e) {
     // ========== ACCIÓN: EDITAR REGISTRO ==========
     if (data.action === 'update') {
       var rowToUpdate = data.row;
-      var values = data.values; // array con los 13 valores A-M
+      var values = data.values; // array con los 16 valores A-P
       if (rowToUpdate > 1 && rowToUpdate <= sheet.getLastRow()) {
         var range = sheet.getRange(rowToUpdate, 1, 1, values.length);
         range.setValues([values]);
@@ -145,7 +148,8 @@ function doPost(e) {
       bautizado,               // L: Bautizado
       fechaConversion,         // M: Fecha Conversión
       data.telefono || '',     // N: Teléfono
-      data.email || ''         // O: Email
+      data.email || '',        // O: Email
+      data.ministerio || ''    // P: Ministerio (solo miembros)
     ]);
     
     return ContentService
@@ -175,8 +179,8 @@ function doGet(e) {
           .setMimeType(ContentService.MimeType.JSON);
       }
       
-      var headers = sheet.getRange(1, 1, 1, 15).getValues()[0];
-      var dataRange = sheet.getRange(2, 1, lastRow - 1, 15).getValues();
+      var headers = sheet.getRange(1, 1, 1, 16).getValues()[0];
+      var dataRange = sheet.getRange(2, 1, lastRow - 1, 16).getValues();
       
       var records = [];
       for (var i = 0; i < dataRange.length; i++) {

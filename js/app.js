@@ -340,6 +340,12 @@ function toggleTipoAsistente(value) {
     step1Fields.offsetHeight;
     step1Fields.style.animation = '';
 
+    // Campo Ministerio (paso 3): solo para miembros
+    var ministerioContainer = document.getElementById('ministerioContainer');
+    if (ministerioContainer) {
+        ministerioContainer.style.display = (value === 'MIEMBRO') ? 'block' : 'none';
+    }
+
     if (value === 'MIEMBRO') {
         btnMiembro.classList.add('active-yes');
         container.style.display = 'none';
@@ -636,7 +642,8 @@ function collectFormData() {
         mesConversion: document.getElementById('mesConversion').value,
         anioConversion: document.getElementById('anioConversion').value,
         telefono: telefonoCompleto,
-        email: document.getElementById('email').value.trim()
+        email: document.getElementById('email').value.trim(),
+        ministerio: tipoAsistente === 'MIEMBRO' ? document.getElementById('ministerio').value.trim() : ''
     };
 }
 
@@ -664,6 +671,8 @@ function resetForm() {
     document.getElementById('hijosContainer').style.display = 'none';
     document.getElementById('iglesiaOrigenContainer').style.display = 'none';
     document.getElementById('iglesiaOrigen').value = '';
+    document.getElementById('ministerioContainer').style.display = 'none';
+    document.getElementById('ministerio').value = '';
 
     // Reset teléfono y email
     document.getElementById('codigoPais').value = '+56';
@@ -922,7 +931,7 @@ function openEditModal(index) {
     // Índices de columnas que contienen fechas (Fecha Registro=0, Fecha Nacimiento=5)
     // Columnas: 0-FechaReg, 1-Tipo, 2-IglesiaOrigen, 3-Nombre, 4-Apellido, 5-FechaNac,
     //           6-EstadoCivil, 7-Dirección, 8-Comuna, 9-Profesión, 10-Hijos, 11-Bautizado,
-    //           12-FechaConversión, 13-Teléfono, 14-Email
+    //           12-FechaConversión, 13-Teléfono, 14-Email, 15-Ministerio
     var dateColumns = [0, 5];
 
     for (var i = 0; i < adminHeaders.length; i++) {

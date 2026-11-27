@@ -105,6 +105,7 @@ Al iniciar el registro, el Paso 1 muestra **únicamente** la pregunta "¿Es miem
 | ¿Ha sido bautizado? | `bautizado` | Toggle Sí/No | Sí |
 | Mes de conversión | `mesConversion` | Select | No |
 | Año de conversión | `anioConversion` | Number (1950-2026) | No |
+| ¿Pertenece a algún Ministerio? | `ministerio` | Texto (condicional: solo miembros) | No |
 
 #### Dependencias externas:
 - **Google Fonts**: `Inter` (sans-serif) + `Playfair Display` (display)
@@ -263,7 +264,8 @@ var deletingRow = null;    // Fila a eliminar
     mesConversion: '',           // '01'-'12'
     anioConversion: '',          // ej: '2010'
     telefono: '',                // ej: '+56 912345678'
-    email: ''                    // ej: 'usuario@correo.com'
+    email: '',                   // ej: 'usuario@correo.com'
+    ministerio: ''               // Solo si es MIEMBRO
 }
 ```
 
@@ -321,6 +323,7 @@ Código backend para Google Apps Script. Contiene instrucciones de instalación 
 | 13 | M | Fecha Conversión | Texto (ej: "Enero 2010") |
 | 14 | N | Teléfono | Texto (ej: "+56 912345678") |
 | 15 | O | Email | Texto |
+| 16 | P | Ministerio | Texto (solo miembros) |
 
 #### Función `doPost(e)`:
 
@@ -336,7 +339,7 @@ Maneja 3 tipos de acciones según el campo `action` del JSON recibido:
 1. Construye `fechaConversion` combinando mes (nombre) + año
 2. Construye `hijos` como string separado por comas, o "No tiene"
 3. Formatea `bautizado` como "Sí" o "No"
-4. Ejecuta `appendRow` con 15 valores (A-O)
+4. Ejecuta `appendRow` con 16 valores (A-P)
 
 **Respuesta JSON:**
 ```javascript
@@ -358,11 +361,11 @@ Maneja 2 acciones según el parámetro `action` de la URL:
 ```javascript
 {
     result: 'success',
-    headers: ['Fecha Registro', 'Tipo', ...],    // Array de 15 strings
+    headers: ['Fecha Registro', 'Tipo', ...],    // Array de 16 strings
     data: [
         {
             rowNumber: 2,                         // Número de fila en la hoja (1-indexed)
-            values: ['2026-02-25', 'MIEMBRO', ...] // Array de 15 valores
+            values: ['2026-02-25', 'MIEMBRO', ...] // Array de 16 valores
         },
         // ...
     ]
@@ -456,6 +459,7 @@ B: Tipo              G: Estado Civil       L: Bautizado
 C: Iglesia Origen    H: Dirección          M: Fecha Conversión
 D: Nombre            I: Comuna             N: Teléfono
 E: Apellido          J: Profesión          O: Email
+                                           P: Ministerio
 ```
 
 ---
@@ -493,7 +497,7 @@ Agregar estilos si el campo tiene un diseño especial (ej: grupo de inputs combi
 
 ### Paso 4: `google-apps-script.js`
 1. Agregar el campo en el `appendRow` de la sección "NUEVO REGISTRO"
-2. Actualizar el número de columnas en `getRange` de `doGet` (actualmente 15)
+2. Actualizar el número de columnas en `getRange` de `doGet` (actualmente 16)
 3. Actualizar las instrucciones de encabezados en los comentarios
 
 ### Paso 5: Google Sheets
@@ -559,6 +563,8 @@ Santiago, Providencia, Las Condes, Ñuñoa, Macul, La Florida, Puente Alto, Maip
 | 2026-02-26 | Documentación técnica completa |
 | 2026-03-05 | Panel admin movido a URL separada (`admin.html`), botón "Admin" eliminado de bienvenida |
 | 2026-03-05 | Repositorio subido a GitHub, deploy con GitHub Pages |
+| 2026-03-05 | Paso 1: campos aparecen condicionalmente tras seleccionar Miembro/Visita |
+| 2026-11-27 | Paso 3: campo "¿Pertenece a algún Ministerio?" (solo miembros), columna P |
 
 ---
 
@@ -607,9 +613,8 @@ git log --oneline
 ```
 
 > **Nota**: Al hacer `git push`, GitHub Pages se actualiza automáticamente en 1-2 minutos.
-| 2026-03-05 | Paso 1: campos aparecen condicionalmente tras seleccionar Miembro/Visita |
 
 ---
 
-*Documento actualizado el 5 de marzo de 2026.*
+*Documento actualizado el 27 de noviembre de 2026.*
 *Iglesia Cristiana Echaurren 80 — Santiago, Chile.*
