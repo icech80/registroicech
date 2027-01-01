@@ -87,7 +87,7 @@ Al iniciar el registro, el Paso 1 muestra **únicamente** la pregunta "¿Es miem
 | Apellido | `apellido` | Texto | Sí |
 | Fecha de nacimiento | `fechaNacimiento` | Date | Solo miembros |
 | Estado civil | `estadoCivil` | Select | Solo miembros |
-| Foto | `fotoCamara` / `fotoGaleria` | Cámara o archivo; se reduce a 800 px en JPEG | No |
+| Foto | `fotoCamara` / `fotoGaleria` | Cámara (celular o computador) o archivo; se reduce a 800 px en JPEG | No |
 | Autorización de la foto | `fotoConsentimiento` | Checkbox (aparece al agregar foto) | Solo si hay foto |
 
 **Paso 2 — Contacto y Familia:**
@@ -246,7 +246,14 @@ var deletingRow = null;    // Fila a eliminar
 |---|---|
 | `reducirFoto(file)` | Reduce la imagen a 800 px, la convierte a JPEG y elimina metadatos (GPS) |
 | `seleccionarFoto(input)` | Procesa la foto del formulario y muestra la vista previa |
+| `procesarFotoRegistro(file)` / `procesarFotoFicha(file)` | Reciben la foto, venga de un archivo o de la cámara del computador |
 | `quitarFoto()` | Quita la foto y la autorización |
+| `tomarFoto(inputId, destino)` | En celulares abre la cámara del sistema; en computadores, la ventana de cámara |
+| `initCamara()`, `esComputador()`, `camaraDisponible()` | Detectan el equipo y ocultan "Tomar foto" en computadores sin soporte de cámara |
+| `crearModalCamara()`, `mostrarVistaCamara(vista, mensaje)` | Crean la ventana de la cámara y cambian su vista |
+| `abrirCamara(destino)` / `cerrarCamara()` | Piden permiso y encienden la cámara / la apagan y cierran la ventana |
+| `capturarCamara()`, `repetirCamara()`, `usarFotoCamara()` | Botones Capturar, Repetir y Usar foto |
+| `descartarCaptura()`, `detenerStream(stream)` | Liberan la captura y la cámara |
 | `openFicha(index)` / `closeFicha()` | Abre o cierra la ficha en el panel admin |
 | `cargarFotoFicha()` | Pide la foto al backend (`getFoto`) |
 | `cambiarFotoFicha(input)` / `quitarFotoFicha()` | Cambia o quita la foto desde la ficha, previa confirmación |
@@ -579,6 +586,8 @@ La carpeta "Fotos Censo Iglesia (privado)" no debe compartirse. Ejecutar la func
 | El formulario avisa que la foto no se pudo guardar | Falta ejecutar `configurarFotos`, autorizar Drive o publicar la nueva versión. El detalle está en Apps Script → **Ejecuciones** |
 | "El registro cambió..." en la ficha | La hoja se modificó después de cargar el panel. Cerrar la ficha y presionar **Actualizar** |
 | Un campo nuevo no llega a la hoja | El Apps Script publicado es antiguo: repetir 6.6 con **Nueva versión** |
+| "La cámara está bloqueada" en el computador | Se negó el permiso. Permitir la cámara desde el ícono junto a la dirección, o usar "Elegir imagen" |
+| La cámara del computador no abre al probar en local | El navegador solo la permite en `https` o `http://localhost`, no al abrir el archivo directamente ni por IP |
 | El sitio muestra la versión anterior | Esperar 1-2 minutos y recargar con Ctrl+F5 |
 | El teléfono aparece como error en la hoja | Ejecutar `repararTelefonos` una vez |
 
@@ -695,6 +704,7 @@ Santiago, Providencia, Las Condes, Ñuñoa, Macul, La Florida, Puente Alto, Maip
 | 2027-01-01 | El año máximo de conversión se calcula automáticamente |
 | 2027-01-01 | Visitas: solo nombre y apellido obligatorios. Campo "Motivo de Oración" (ambos tipos), columna Q |
 | 2027-01-01 | Foto opcional con autorización (carpeta privada de Drive), ficha en el panel admin, columna R |
+| 2027-01-01 | "Tomar foto" también usa la cámara del computador |
 
 ---
 

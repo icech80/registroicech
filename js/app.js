@@ -23,6 +23,7 @@ var fotoSeleccionId = 0;   // Descarta reducciones que quedaron obsoletas
 document.addEventListener('DOMContentLoaded', function () {
     initDateLimits();
     initInputListeners();
+    initCamara();
 });
 
 /**
@@ -518,8 +519,14 @@ function reducirFoto(file) {
 function seleccionarFoto(input) {
     var file = input.files[0];
     input.value = ''; // permite volver a elegir el mismo archivo
-    if (!file) return;
+    if (file) procesarFotoRegistro(file);
+}
 
+/**
+ * Reduce la foto del formulario, venga de un archivo o de la cámara del computador.
+ * @param {Blob} file
+ */
+function procesarFotoRegistro(file) {
     quitarFoto();
     var seleccion = fotoSeleccionId;
     reducirFoto(file).then(function (dataUrl) {
@@ -548,6 +555,205 @@ function quitarFoto() {
     document.getElementById('fotoConsentimiento').checked = false;
     document.getElementById('fotoConsentimientoError').classList.remove('visible');
     document.getElementById('fotoError').classList.remove('visible');
+}
+
+// ========================================
+// CÁMARA DEL COMPUTADOR
+// ========================================
+
+var camaraStream = null;    // transmisión activa de la cámara
+var camaraFoto = null;      // foto capturada, pendiente de confirmar
+var camaraDestino = null;   // función que recibe la foto
+var camaraAperturaId = 0;   // descarta permisos que llegan con la ventana ya cerrada
+
+/**
+ * Indica si es un computador (mouse o touchpad como puntero principal).
+ */
+function esComputador() {
+    return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+}
+
+function camaraDisponible() {
+    return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+}
+
+/**
+ * En un computador sin soporte de cámara, oculta "Tomar foto":
+ * solo abriría el mismo selector de archivos que "Elegir imagen".
+ */
+function initCamara() {
+    if (esComputador() && !camaraDisponible()) {
+        var botones = document.querySelectorAll('.btn-camara');
+        for (var i = 0; i < botones.length; i++) {
+            botones[i].style.display = 'none';
+        }
+    }
+    window.addEventListener('pagehide', cerrarCamara);
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') cerrarCamara();
+    });
+}
+
+/**
+ * Abre la cámara: la del sistema en celulares, o una ventana propia en computadores.
+ * @param {string} inputId - Campo de archivo que abre la cámara del celular.
+ * @param {Function} destino - Recibe la foto tomada con la cámara del computador.
+ */
+function tomarFoto(inputId, destino) {
+    if (esComputador() && camaraDisponible()) {
+        abrirCamara(destino);
+    } else {
+        document.getElementById(inputId).click();
+    }
+}
+
+/**
+ * Crea la ventana de la cámara la primera vez (la comparten formulario y panel).
+ */
+function crearModalCamara() {
+    if (document.getElementById('camaraModal')) return;
+    var modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.id = 'camaraModal';
+    modal.style.display = 'none';
+    modal.innerHTML =
+        '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="camaraTitulo">' +
+          '<div class="modal-header">' +
+            '<h3 id="camaraTitulo"><span class="material-icons-outlined">photo_camera</span> Tomar foto</h3>' +
+            '<button type="button" class="btn-icon" onclick="cerrarCamara()" title="Cerrar"><span class="material-icons-outlined">close</span></button>' +
+          '</div>' +
+          '<div class="modal-body">' +
+            '<video id="camaraVideo" class="camara-vista" autoplay playsinline muted></video>' +
+            '<img id="camaraCaptura" class="camara-vista" alt="Foto capturada">' +
+            '<p id="camaraEstado" class="camara-estado" role="status"></p>' +
+          '</div>' +
+          '<div class="modal-footer">' +
+            '<button type="button" class="btn btn--primary" id="camaraCapturar" onclick="capturarCamara()"><span class="material-icons-outlined">photo_camera</span> Capturar</button>' +
+            '<button type="button" class="btn btn--primary" id="camaraUsar" onclick="usarFotoCamara()"><span class="material-icons-outlined">check</span> Usar foto</button>' +
+            '<button type="button" class="btn btn--secondary" id="camaraRepetir" onclick="repetirCamara()"><span class="material-icons-outlined">refresh</span> Repetir</button>' +
+            '<button type="button" class="btn btn--secondary" onclick="cerrarCamara()">Cancelar</button>' +
+          '</div>' +
+        '</div>';
+    document.body.appendChild(modal);
+}
+
+/**
+ * Muestra la ventana en una de sus vistas.
+ * @param {string} vista - 'mensaje', 'vivo' o 'captura'.
+ * @param {string} [mensaje]
+ */
+function mostrarVistaCamara(vista, mensaje) {
+    function mostrar(id, visible) {
+        document.getElementById(id).style.display = visible ? '' : 'none';
+    }
+    mostrar('camaraVideo', vista === 'vivo');
+    mostrar('camaraCapturar', vista === 'vivo');
+    mostrar('camaraCaptura', vista === 'captura');
+    mostrar('camaraUsar', vista === 'captura');
+    mostrar('camaraRepetir', vista === 'captura');
+    mostrar('camaraEstado', vista === 'mensaje');
+    document.getElementById('camaraEstado').textContent = mensaje || '';
+}
+
+function abrirCamara(destino) {
+    crearModalCamara();
+    cerrarCamara();
+    camaraDestino = destino;
+    var apertura = camaraAperturaId;
+    mostrarVistaCamara('mensaje', 'Permita el uso de la cámara en el aviso del navegador...');
+    document.getElementById('camaraModal').style.display = '';
+
+    navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+    }).then(function (stream) {
+        if (apertura !== camaraAperturaId) {
+            detenerStream(stream);
+            return;
+        }
+        camaraStream = stream;
+        var video = document.getElementById('camaraVideo');
+        video.srcObject = stream;
+        // Capturar solo cuando ya hay imagen
+        document.getElementById('camaraCapturar').disabled = true;
+        video.onloadeddata = function () {
+            document.getElementById('camaraCapturar').disabled = false;
+        };
+        mostrarVistaCamara('vivo');
+    }).catch(function (error) {
+        if (apertura !== camaraAperturaId) return;
+        console.error('Error al abrir la cámara:', error);
+        var mensaje = 'No se pudo abrir la cámara. Revise que otro programa no la esté usando, o use "Elegir imagen".';
+        if (error.name === 'NotAllowedError') {
+            mensaje = 'La cámara está bloqueada. Permítala desde el ícono junto a la dirección de la página, o use "Elegir imagen".';
+        } else if (error.name === 'NotFoundError') {
+            mensaje = 'No se encontró una cámara en este computador. Use "Elegir imagen".';
+        }
+        mostrarVistaCamara('mensaje', mensaje);
+    });
+}
+
+function capturarCamara() {
+    var video = document.getElementById('camaraVideo');
+    if (!video.videoWidth) return;
+    var canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    var apertura = camaraAperturaId;
+    canvas.toBlob(function (blob) {
+        if (apertura !== camaraAperturaId || !blob) return;
+        descartarCaptura();
+        camaraFoto = blob;
+        document.getElementById('camaraCaptura').src = URL.createObjectURL(blob);
+        mostrarVistaCamara('captura');
+    }, 'image/jpeg', 0.95);
+}
+
+function repetirCamara() {
+    descartarCaptura();
+    mostrarVistaCamara('vivo');
+}
+
+function usarFotoCamara() {
+    var foto = camaraFoto;
+    var destino = camaraDestino;
+    cerrarCamara();
+    if (foto && destino) destino(foto);
+}
+
+function descartarCaptura() {
+    var img = document.getElementById('camaraCaptura');
+    if (img.src) {
+        URL.revokeObjectURL(img.src);
+        img.removeAttribute('src');
+    }
+    camaraFoto = null;
+}
+
+function detenerStream(stream) {
+    var tracks = stream.getTracks();
+    for (var i = 0; i < tracks.length; i++) {
+        tracks[i].stop();
+    }
+}
+
+/**
+ * Cierra la ventana y apaga la cámara.
+ */
+function cerrarCamara() {
+    camaraAperturaId++;
+    if (camaraStream) {
+        detenerStream(camaraStream);
+        camaraStream = null;
+    }
+    camaraDestino = null;
+    var modal = document.getElementById('camaraModal');
+    if (modal) {
+        document.getElementById('camaraVideo').srcObject = null;
+        descartarCaptura();
+        modal.style.display = 'none';
+    }
 }
 
 // ========================================
@@ -1178,7 +1384,15 @@ function cargarFotoFicha() {
 function cambiarFotoFicha(input) {
     var file = input.files[0];
     input.value = '';
-    if (!file || fichaIndex === null) return;
+    if (file) procesarFotoFicha(file);
+}
+
+/**
+ * Reduce y guarda la foto de la ficha, venga de un archivo o de la cámara del computador.
+ * @param {Blob} file
+ */
+function procesarFotoFicha(file) {
+    if (fichaIndex === null) return;
     if (!confirm('¿La persona (o el adulto responsable, si es menor de edad) autorizó guardar esta foto?')) return;
 
     var apertura = ++fichaAperturaId;

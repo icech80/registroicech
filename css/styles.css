@@ -419,11 +419,29 @@ body {
     flex-wrap: wrap;
 }
 
-/* En computadores "Tomar foto" abriría el mismo selector de archivos */
-@media (hover: hover) and (pointer: fine) {
-    .btn-camara {
-        display: none;
-    }
+/* Ventana de la cámara del computador */
+.camara-vista {
+    width: 100%;
+    max-height: 55vh;
+    object-fit: contain;
+    background: #000;
+    border-radius: var(--radius-md);
+}
+
+/* En vivo se ve como un espejo; la foto se guarda sin invertir */
+video.camara-vista {
+    transform: scaleX(-1);
+}
+
+.camara-estado {
+    color: var(--color-text-light);
+    font-size: 0.9rem;
+    line-height: 1.5;
+    text-align: center;
+}
+
+#camaraModal .modal-footer {
+    flex-wrap: wrap;
 }
 
 .foto-consentimiento {
