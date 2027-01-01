@@ -38,7 +38,7 @@ Censo Iglesia/
 │   └── styles.css                                # Estilos completos
 ├── js/
 │   └── app.js                                    # Lógica del frontend
-├── google-apps-script.js                         # Código backend para Google Apps Script (212 líneas)
+├── google-apps-script.js                         # Código backend para Google Apps Script (316 líneas)
 ├── NEGRO Propuesta colores logo echaurren.png    # Logo de la iglesia
 ├── favicon.ico                                   # Favicon formato ICO
 ├── favicon.png                                   # Favicon formato PNG
@@ -104,7 +104,7 @@ Al iniciar el registro, el Paso 1 muestra **únicamente** la pregunta "¿Es miem
 |---|---|---|---|
 | ¿Ha sido bautizado? | `bautizado` | Toggle Sí/No | Sí |
 | Mes de conversión | `mesConversion` | Select | No |
-| Año de conversión | `anioConversion` | Number (1950-2026) | No |
+| Año de conversión | `anioConversion` | Number (1950 - año actual, calculado en `initDateLimits()`) | No |
 | ¿Pertenece a algún Ministerio? | `ministerio` | Texto (condicional: solo miembros) | No |
 
 #### Dependencias externas:
@@ -169,7 +169,7 @@ Lógica completa del frontend. Compatible con ES5 (sin arrow functions ni templa
 
 ```javascript
 var GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/.../exec';  // URL del Web App
-var ADMIN_PASSWORD = 'Echaurren2026!';  // Contraseña del panel admin
+var adminPassword = '';    // Contraseña ingresada (solo en memoria; la valida el backend)
 
 let currentStep = 1;       // Paso actual del formulario (1-3)
 const totalSteps = 3;      // Total de pasos
@@ -199,7 +199,7 @@ var deletingRow = null;    // Fila a eliminar
 
 | Función | Descripción |
 |---|---|
-| `initDateLimits()` | Establece fecha máxima (hoy) en campo de nacimiento |
+| `initDateLimits()` | Establece fecha máxima (hoy) en campo de nacimiento y año máximo (actual) en año de conversión |
 | `initInputListeners()` | Agrega listeners para limpiar errores al escribir |
 
 #### Funciones — Validación:
@@ -274,9 +274,11 @@ var deletingRow = null;    // Fila a eliminar
 | Función | Descripción |
 |---|---|
 | `showAdminLogin()` | Muestra modal de login |
-| `adminLogin()` | Valida contraseña y carga datos |
+| `adminLogin()` | Toma la contraseña ingresada y carga datos; el backend la valida |
+| `adminRequest(payload)` | Envía una acción de administración con la contraseña (POST) |
+| `rejectAdminLogin()` | Vuelve al login si el backend rechaza la contraseña |
 | `closeAdmin()` | Cierra panel y limpia datos |
-| `loadAdminData()` | GET al API, carga datos en memoria |
+| `loadAdminData()` | POST `getAll` al API, carga datos en memoria |
 | `renderAdminStats()` | Renderiza tarjetas: Total, Miembros, Visitas |
 | `renderAdminTable()` | Renderiza tabla con todos los registros |
 | `filterAdminTable()` | Filtra tabla por texto de búsqueda |
@@ -298,7 +300,7 @@ var deletingRow = null;    // Fila a eliminar
 
 ### 4.5 `google-apps-script.js`
 
-Código backend para Google Apps Script. Contiene instrucciones de instalación (líneas 1-61) y el código ejecutable (líneas 62-212).
+Código backend para Google Apps Script. Contiene instrucciones de instalación (líneas 1-69) y el código ejecutable (líneas 70-316).
 
 #### Configuración:
 - **Spreadsheet ID**: `1qYS5TvPPpKJPcFDgYRm81ja3GgtNDCpwIExAzQqN714`
@@ -321,43 +323,52 @@ Código backend para Google Apps Script. Contiene instrucciones de instalación 
 | 11 | K | Hijos | Texto (nombres separados por coma) |
 | 12 | L | Bautizado | Texto (Sí/No) |
 | 13 | M | Fecha Conversión | Texto (ej: "Enero 2010") |
-| 14 | N | Teléfono | Texto (ej: "+56 912345678") |
+| 14 | N | Teléfono | Texto (ej: "+56 912345678"; se guarda con apóstrofo, ver `comoTexto`) |
 | 15 | O | Email | Texto |
 | 16 | P | Ministerio | Texto (solo miembros) |
 
 #### Función `doPost(e)`:
 
-Maneja 3 tipos de acciones según el campo `action` del JSON recibido:
+Maneja 4 tipos de acciones según el campo `action` del JSON recibido. **Todas las que llevan `action` exigen el campo `password`**; solo crear un registro es público. Una acción desconocida se rechaza.
 
 | Acción | Campo `action` | Parámetros | Descripción |
 |---|---|---|---|
-| Eliminar | `'delete'` | `row` (número de fila) | Elimina la fila indicada |
-| Editar | `'update'` | `row`, `values` (array) | Reemplaza los valores de la fila |
+| Listar | `'getAll'` | `password` | Retorna todos los registros con headers |
+| Eliminar | `'delete'` | `password`, `row` (número de fila) | Elimina la fila indicada |
+| Editar | `'update'` | `password`, `row`, `values` (array) | Reemplaza los valores de la fila |
 | Crear | (ninguno/defecto) | Todos los campos del formulario | Agrega nueva fila con `appendRow` |
 
 **Proceso de creación de registro:**
 1. Construye `fechaConversion` combinando mes (nombre) + año
 2. Construye `hijos` como string separado por comas, o "No tiene"
 3. Formatea `bautizado` como "Sí" o "No"
-4. Ejecuta `appendRow` con 16 valores (A-P)
+4. Pasa el teléfono por `comoTexto()` para que Sheets no lo interprete como fórmula
+5. Ejecuta `appendRow` con 16 valores (A-P)
+
+> En la acción `update` también se aplica `comoTexto()` al Teléfono (índice 13), para que editar desde el panel admin no reintroduzca el error.
+
+#### Función `comoTexto(valor)`:
+
+Antepone un apóstrofo (`'`) a los valores que empiezan con `+`, `-`, `=` o `@`. Sin esto, Sheets interpreta `+56 912345678` como fórmula y la celda muestra error. El apóstrofo no se ve en la celda y `getValues()` no lo devuelve, así que el panel admin muestra el número tal cual.
+
+#### Función `repararTelefonos()` (uso manual, una sola vez):
+
+Recorre la columna N y, en cada celda que contenga una fórmula con forma de teléfono (ej: `=+56 912345678`), reescribe el número como texto. Las demás celdas no se modifican. Para ejecutarla: en el editor de Apps Script elegir `repararTelefonos` en el menú de funciones → **Ejecutar**, y revisar el **Registro de ejecución** (muestra cada fila reparada y el total).
 
 **Respuesta JSON:**
 ```javascript
 { result: 'success' }                          // Éxito
 { result: 'success', message: '...' }          // Éxito con mensaje
 { result: 'error', message: '...' }            // Error con detalle
+{ result: 'error', code: 'NO_AUTORIZADO', message: '...' }   // Contraseña incorrecta
+{ result: 'error', code: 'SIN_CONFIGURAR', message: '...' }  // Falta la propiedad ADMIN_PASSWORD
 ```
 
 #### Función `doGet(e)`:
 
-Maneja 2 acciones según el parámetro `action` de la URL:
+Público. Solo retorna `{ status: 'ok', message: 'Censo API activa' }`; nunca entrega registros.
 
-| Acción | URL | Descripción |
-|---|---|---|
-| `getAll` | `?action=getAll` | Retorna todos los registros con headers |
-| `status` | (defecto) | Retorna `{ status: 'ok', message: 'Censo API activa' }` |
-
-**Formato de respuesta `getAll`:**
+**Formato de respuesta de la acción `getAll` (vía `doPost`):**
 ```javascript
 {
     result: 'success',
@@ -399,7 +410,7 @@ Navegar a /admin.html
     → Pantalla de Login (centrada) → [Ingresar contraseña]
         → Incorrecto: Mensaje de error
         → Correcto: Dashboard
-            → Carga datos vía GET ?action=getAll
+            → Carga datos vía POST action=getAll (con contraseña)
             → Renderiza estadísticas (Total / Miembros / Visitas)
             → Renderiza tabla con todos los registros
             → [Buscar]: Filtra tabla en tiempo real
@@ -419,6 +430,8 @@ Navegar a /admin.html
 
 2. **Intento 2 (fallback)**: Si el intento 1 falla por CORS, reintenta con `mode: 'no-cors'`
    - No se puede verificar la respuesta → asume éxito
+
+> El respaldo `no-cors` solo se usa al crear registros. Las acciones de administración no lo usan, porque necesitan leer la respuesta.
 
 ---
 
@@ -450,6 +463,7 @@ Acceder a: `http://localhost:8080`
    - Acceso: Cualquier persona
 6. Copiar la URL generada
 7. Pegarla en `js/app.js` → variable `GOOGLE_SCRIPT_URL`
+8. Definir la contraseña del panel (ver 6.7)
 
 ### 6.4 Encabezados de la Hoja de Cálculo (Fila 1)
 
@@ -462,20 +476,49 @@ E: Apellido          J: Profesión          O: Email
                                            P: Ministerio
 ```
 
+### 6.5 Hoja de Cálculo en Uso
+
+- **Nombre** (según instrucciones de instalación): "Censo Iglesia Echaurren 80"
+- **Carpeta**: "catastro Hermanos-Visitas"
+- **Cuenta dueña**: contacto@icech80.cl
+- **Enlace directo**: https://docs.google.com/spreadsheets/d/1qYS5TvPPpKJPcFDgYRm81ja3GgtNDCpwIExAzQqN714/edit
+- El script usa siempre la **primera pestaña** de la hoja.
+
+### 6.6 Actualizar el Apps Script (sin cambiar la URL)
+
+Cada vez que se modifique `google-apps-script.js`:
+
+1. Abrir la hoja → **Extensiones → Apps Script**
+2. Reemplazar el código por el de `google-apps-script.js` (desde `function doPost(e)` en adelante, línea 70)
+3. Guardar (Ctrl+S)
+4. **Implementar → Administrar implementaciones** → ícono de lápiz (Editar)
+5. En **Versión**, elegir **Nueva versión** → **Implementar**
+
+> **Importante**: No usar "Nueva implementación" para actualizar, porque genera una URL distinta y habría que cambiar `GOOGLE_SCRIPT_URL` en `js/app.js`.
+
+> Si un cambio afecta a backend y frontend, publicar primero el Apps Script y después hacer `git push`.
+
+### 6.7 Contraseña del Panel Admin
+
+1. En Apps Script: **Configuración del proyecto (⚙) → Propiedades de la secuencia de comandos**
+2. Agregar o editar la propiedad `ADMIN_PASSWORD` con la contraseña elegida y guardar
+
+El cambio rige de inmediato, sin volver a implementar. Si la propiedad no existe, el panel queda bloqueado. **No escribir la contraseña en el código ni en este documento**: el repositorio es público.
+
 ---
 
 ## 7. Seguridad
 
 | Aspecto | Implementación |
 |---|---|
-| Contraseña Admin | Almacenada en `app.js` como texto plano (`Echaurren2026!`) |
+| Contraseña Admin | Propiedad `ADMIN_PASSWORD` de Apps Script; el backend la valida en cada listado, edición y eliminación |
 | Prevención XSS | `escapeHtml()` en todas las inserciones dinámicas de HTML |
 | CORS | Google Apps Script maneja CORS; fallback a `no-cors` si falla |
 | Validación de email | Regex del lado del cliente |
 | Validación de teléfono | Regex del lado del cliente (7-15 dígitos) |
 | Google Apps Script | Validación de rango de filas antes de editar/eliminar |
 
-> **Nota**: La contraseña del panel admin se encuentra en el código fuente del frontend. Para mayor seguridad en producción, se recomienda implementar autenticación del lado del servidor.
+> **Nota**: La contraseña antigua, que estaba en `app.js`, sigue visible en el historial público de Git. No reutilizarla.
 
 ---
 
@@ -565,6 +608,9 @@ Santiago, Providencia, Las Condes, Ñuñoa, Macul, La Florida, Puente Alto, Maip
 | 2026-03-05 | Repositorio subido a GitHub, deploy con GitHub Pages |
 | 2026-03-05 | Paso 1: campos aparecen condicionalmente tras seleccionar Miembro/Visita |
 | 2026-11-27 | Paso 3: campo "¿Pertenece a algún Ministerio?" (solo miembros), columna P |
+| 2026-11-27 | Teléfono guardado como texto (`comoTexto`) para evitar error de fórmula en Sheets; función `repararTelefonos()` para registros antiguos |
+| 2027-01-01 | La contraseña del panel admin se valida en el backend; listar, editar y eliminar exigen contraseña |
+| 2027-01-01 | El año máximo de conversión se calcula automáticamente |
 
 ---
 
@@ -616,5 +662,5 @@ git log --oneline
 
 ---
 
-*Documento actualizado el 27 de noviembre de 2026.*
+*Documento actualizado el 1 de enero de 2027.*
 *Iglesia Cristiana Echaurren 80 — Santiago, Chile.*

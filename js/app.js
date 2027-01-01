@@ -77,6 +77,12 @@ function initDateLimits() {
     if (fechaNac) {
         fechaNac.setAttribute('max', today);
     }
+
+    // Año de conversión: como máximo, el año actual
+    var anioConversion = document.getElementById('anioConversion');
+    if (anioConversion) {
+        anioConversion.max = new Date().getFullYear();
+    }
 }
 
 /**
@@ -724,7 +730,9 @@ function resetForm() {
 // PANEL DE ADMINISTRACIÓN
 // ========================================
 
-var ADMIN_PASSWORD = 'Echaurren2026!';
+// La contraseña la valida el backend (propiedad ADMIN_PASSWORD de Apps Script).
+// Aquí solo se guarda en memoria la que escribió el usuario, hasta cerrar la página.
+var adminPassword = '';
 var adminData = [];       // registros cargados
 var adminHeaders = [];    // encabezados
 var editingRow = null;    // fila que se está editando
@@ -743,19 +751,54 @@ function showAdminLogin() {
 }
 
 /**
- * Valida la contraseña e ingresa al panel admin.
+ * Envía una acción de administración al backend, incluyendo la contraseña.
+ * Sin respaldo no-cors: la respuesta es necesaria para saber si fue autorizada,
+ * y reintentar a ciegas una eliminación podría borrar otra fila.
+ * @param {Object} payload - Acción y sus parámetros.
+ * @returns {Promise<Object>} Respuesta JSON del backend.
+ */
+function adminRequest(payload) {
+    payload.password = adminPassword;
+    return fetch(GOOGLE_SCRIPT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload),
+        redirect: 'follow'
+    })
+    .then(function (response) { return response.text(); })
+    .then(function (text) { return JSON.parse(text); });
+}
+
+/**
+ * Vuelve al login mostrando el error de contraseña incorrecta.
+ */
+function rejectAdminLogin() {
+    adminPassword = '';
+    adminData = [];
+    adminHeaders = [];
+    document.getElementById('adminStats').innerHTML = '';
+    showAdminLogin();
+    document.getElementById('adminPasswordError').classList.add('visible');
+    document.getElementById('adminPassword').classList.add('error');
+}
+
+/**
+ * Ingresa al panel admin. El backend valida la contraseña al cargar los datos.
  */
 function adminLogin() {
-    var pwd = document.getElementById('adminPassword').value;
-    if (pwd === ADMIN_PASSWORD) {
-        document.getElementById('adminLogin').style.display = 'none';
-        document.getElementById('adminDashboard').style.display = '';
-        loadAdminData();
-    } else {
+    var input = document.getElementById('adminPassword');
+    if (!input.value) {
         document.getElementById('adminPasswordError').classList.add('visible');
-        document.getElementById('adminPassword').classList.add('error');
-        document.getElementById('adminPassword').focus();
+        input.classList.add('error');
+        input.focus();
+        return;
     }
+    adminPassword = input.value;
+    input.value = '';
+    input.classList.remove('error');
+    document.getElementById('adminLogin').style.display = 'none';
+    document.getElementById('adminDashboard').style.display = '';
+    loadAdminData();
 }
 
 /**
@@ -779,13 +822,8 @@ function loadAdminData() {
     loading.style.display = '';
     empty.style.display = 'none';
 
-    var url = GOOGLE_SCRIPT_URL + '?action=getAll';
-
-    fetch(url, { redirect: 'follow' })
-        .then(function (response) { return response.text(); })
-        .then(function (text) {
-            console.log('Admin data response:', text);
-            var json = JSON.parse(text);
+    adminRequest({ action: 'getAll' })
+        .then(function (json) {
             loading.style.display = 'none';
 
             if (json.result === 'success') {
@@ -793,6 +831,8 @@ function loadAdminData() {
                 adminData = json.data || [];
                 renderAdminStats();
                 renderAdminTable();
+            } else if (json.code === 'NO_AUTORIZADO') {
+                rejectAdminLogin();
             } else {
                 empty.style.display = '';
                 empty.querySelector('p').textContent = 'Error al cargar: ' + (json.message || 'desconocido');
@@ -978,41 +1018,22 @@ function saveEditedRecord() {
     saveBtn.disabled = true;
     saveBtn.innerHTML = '<span class="material-icons-outlined">hourglass_top</span> Guardando...';
 
-    fetch(GOOGLE_SCRIPT_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(payload),
-        redirect: 'follow'
-    })
-    .then(function (r) { return r.text(); })
-    .then(function (text) {
-        console.log('Update response:', text);
-        var json = JSON.parse(text);
+    adminRequest(payload)
+    .then(function (json) {
         if (json.result === 'success') {
             closeEditModal();
             loadAdminData();
         } else {
             alert('Error al guardar: ' + (json.message || 'desconocido'));
-            saveBtn.disabled = false;
-            saveBtn.innerHTML = '<span class="material-icons-outlined">save</span> Guardar';
         }
     })
     .catch(function (error) {
         console.error('Error guardando:', error);
-        // Intentar con no-cors como respaldo
-        fetch(GOOGLE_SCRIPT_URL, {
-            method: 'POST',
-            mode: 'no-cors',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify(payload)
-        }).then(function () {
-            closeEditModal();
-            setTimeout(loadAdminData, 1500);
-        }).catch(function () {
-            alert('Error de conexión al guardar.');
-            saveBtn.disabled = false;
-            saveBtn.innerHTML = '<span class="material-icons-outlined">save</span> Guardar';
-        });
+        alert('No se pudo confirmar si se guardó. Presione "Actualizar" y revise el registro antes de reintentar.');
+    })
+    .then(function () {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = '<span class="material-icons-outlined">save</span> Guardar';
     });
 }
 
@@ -1057,39 +1078,24 @@ function confirmDelete() {
     deleteBtn.disabled = true;
     deleteBtn.innerHTML = '<span class="material-icons-outlined">hourglass_top</span> Eliminando...';
 
-    fetch(GOOGLE_SCRIPT_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(payload),
-        redirect: 'follow'
-    })
-    .then(function (r) { return r.text(); })
-    .then(function (text) {
-        console.log('Delete response:', text);
-        var json = JSON.parse(text);
+    adminRequest(payload)
+    .then(function (json) {
         if (json.result === 'success') {
             closeDeleteModal();
             loadAdminData();
         } else {
             alert('Error al eliminar: ' + (json.message || 'desconocido'));
-            deleteBtn.disabled = false;
-            deleteBtn.innerHTML = '<span class="material-icons-outlined">delete</span> Eliminar';
         }
     })
     .catch(function (error) {
         console.error('Error eliminando:', error);
-        fetch(GOOGLE_SCRIPT_URL, {
-            method: 'POST',
-            mode: 'no-cors',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify(payload)
-        }).then(function () {
-            closeDeleteModal();
-            setTimeout(loadAdminData, 1500);
-        }).catch(function () {
-            alert('Error de conexión al eliminar.');
-            deleteBtn.disabled = false;
-            deleteBtn.innerHTML = '<span class="material-icons-outlined">delete</span> Eliminar';
-        });
+        // Recargar: si la fila sí se eliminó, los números de fila cambiaron
+        closeDeleteModal();
+        loadAdminData();
+        alert('No se pudo confirmar la eliminación. Revise la lista actualizada antes de reintentar.');
+    })
+    .then(function () {
+        deleteBtn.disabled = false;
+        deleteBtn.innerHTML = '<span class="material-icons-outlined">delete</span> Eliminar';
     });
 }

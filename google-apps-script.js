@@ -55,6 +55,11 @@
  * 10. Pegue esa URL en el archivo js/app.js, en la variable
  *     GOOGLE_SCRIPT_URL (línea indicada al inicio del archivo).
  * 
+ * 11. Defina la contraseña del panel admin (NO se escribe en el código):
+ *     - En Apps Script: Configuración del proyecto (⚙) →
+ *       "Propiedades de la secuencia de comandos" → agregar propiedad
+ *     - Propiedad: ADMIN_PASSWORD    Valor: la contraseña elegida
+ * 
  * ¡Listo! El formulario ya guardará los datos automáticamente.
  * 
  * =====================================================
@@ -67,6 +72,21 @@ function doPost(e) {
     var ss = SpreadsheetApp.openById('1qYS5TvPPpKJPcFDgYRm81ja3GgtNDCpwIExAzQqN714');
     var sheet = ss.getSheets()[0];
     var data = JSON.parse(e.postData.contents);
+    
+    // ========== ACCIONES DE ADMINISTRACIÓN: EXIGEN CONTRASEÑA ==========
+    // Solo el registro nuevo (sin "action") es público.
+    if (data.action) {
+      var rechazo = rechazarSiNoEsAdmin(data.password);
+      if (rechazo) {
+        return rechazo;
+      }
+      if (data.action === 'getAll') {
+        return obtenerRegistros(sheet);
+      }
+      if (data.action !== 'update' && data.action !== 'delete') {
+        return respuestaJson({ result: 'error', message: 'Acción desconocida' });
+      }
+    }
     
     // ========== ACCIÓN: ELIMINAR REGISTRO ==========
     if (data.action === 'delete') {
@@ -87,6 +107,10 @@ function doPost(e) {
     if (data.action === 'update') {
       var rowToUpdate = data.row;
       var values = data.values; // array con los 16 valores A-P
+      // N: Teléfono (índice 13) como texto, para que Sheets no lo tome como fórmula
+      if (values.length > 13) {
+        values[13] = comoTexto(values[13]);
+      }
       if (rowToUpdate > 1 && rowToUpdate <= sheet.getLastRow()) {
         var range = sheet.getRange(rowToUpdate, 1, 1, values.length);
         range.setValues([values]);
@@ -147,7 +171,7 @@ function doPost(e) {
       hijos,                   // K: Hijos
       bautizado,               // L: Bautizado
       fechaConversion,         // M: Fecha Conversión
-      data.telefono || '',     // N: Teléfono
+      comoTexto(data.telefono),// N: Teléfono (como texto: empieza con +)
       data.email || '',        // O: Email
       data.ministerio || ''    // P: Ministerio (solo miembros)
     ]);
@@ -163,45 +187,122 @@ function doPost(e) {
   }
 }
 
+/**
+ * Antepone un apóstrofo a los valores que Sheets interpretaría como fórmula
+ * (los que empiezan con +, -, = o @, como "+56 912345678").
+ * El apóstrofo no se ve en la celda y getValues() no lo devuelve.
+ */
+function comoTexto(valor) {
+  var texto = (valor === null || valor === undefined) ? '' : String(valor);
+  if (/^[+\-=@]/.test(texto)) {
+    return "'" + texto;
+  }
+  return texto;
+}
+
+/**
+ * REPARACIÓN DE UN SOLO USO: recupera los teléfonos que quedaron como
+ * fórmula con error (ej: =+56 912345678) y los reescribe como texto.
+ * Ejecutar a mano desde el editor de Apps Script: elegir "repararTelefonos"
+ * en el menú de funciones y presionar "Ejecutar". Ver el resultado en
+ * "Registro de ejecución". Solo toca celdas de la columna N que contengan
+ * una fórmula con forma de teléfono; el resto no se modifica.
+ */
+function repararTelefonos() {
+  var ss = SpreadsheetApp.openById('1qYS5TvPPpKJPcFDgYRm81ja3GgtNDCpwIExAzQqN714');
+  var sheet = ss.getSheets()[0];
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    Logger.log('No hay registros.');
+    return;
+  }
+
+  var columnaTelefono = 14; // N
+  var formulas = sheet.getRange(2, columnaTelefono, lastRow - 1, 1).getFormulas();
+  var reparados = 0;
+
+  for (var i = 0; i < formulas.length; i++) {
+    var formula = formulas[i][0];
+    var coincide = /^=\s*(\+?[\d\s]+)$/.exec(formula);
+    if (coincide) {
+      var telefono = coincide[1].trim();
+      if (telefono.charAt(0) !== '+') {
+        telefono = '+' + telefono;
+      }
+      sheet.getRange(i + 2, columnaTelefono).setValue("'" + telefono);
+      Logger.log('Fila ' + (i + 2) + ': ' + formula + ' -> ' + telefono);
+      reparados++;
+    }
+  }
+
+  Logger.log('Teléfonos reparados: ' + reparados);
+}
+
+/**
+ * Valida la contraseña de administrador contra la propiedad ADMIN_PASSWORD
+ * del proyecto (Configuración del proyecto → Propiedades de la secuencia de comandos).
+ * Retorna null si es correcta, o la respuesta de error si no lo es.
+ */
+function rechazarSiNoEsAdmin(password) {
+  var esperada = PropertiesService.getScriptProperties().getProperty('ADMIN_PASSWORD');
+  if (!esperada) {
+    return respuestaJson({
+      result: 'error',
+      code: 'SIN_CONFIGURAR',
+      message: 'Falta configurar la propiedad ADMIN_PASSWORD en Apps Script'
+    });
+  }
+  if (password !== esperada) {
+    Utilities.sleep(1000); // frena los intentos repetidos
+    return respuestaJson({ result: 'error', code: 'NO_AUTORIZADO', message: 'Contraseña incorrecta' });
+  }
+  return null;
+}
+
+function respuestaJson(objeto) {
+  return ContentService
+    .createTextOutput(JSON.stringify(objeto))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+/**
+ * Retorna todos los registros con sus encabezados. Llamar solo tras validar la contraseña.
+ */
+function obtenerRegistros(sheet) {
+  var lastRow = sheet.getLastRow();
+  
+  if (lastRow < 2) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ result: 'success', data: [], headers: [] }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+  
+  var headers = sheet.getRange(1, 1, 1, 16).getValues()[0];
+  var dataRange = sheet.getRange(2, 1, lastRow - 1, 16).getValues();
+  
+  var records = [];
+  for (var i = 0; i < dataRange.length; i++) {
+    var row = dataRange[i];
+    // Formatear todas las celdas que sean Date a yyyy-MM-dd
+    for (var j = 0; j < row.length; j++) {
+      if (row[j] instanceof Date) {
+        row[j] = Utilities.formatDate(row[j], Session.getScriptTimeZone(), 'yyyy-MM-dd');
+      }
+    }
+    records.push({
+      rowNumber: i + 2,
+      values: row
+    });
+  }
+  
+  return ContentService
+    .createTextOutput(JSON.stringify({ result: 'success', headers: headers, data: records }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// Público: solo informa el estado. Los registros se piden por doPost con contraseña.
 function doGet(e) {
   try {
-    var action = (e && e.parameter && e.parameter.action) ? e.parameter.action : 'status';
-    
-    // ========== ACCIÓN: OBTENER TODOS LOS REGISTROS ==========
-    if (action === 'getAll') {
-      var ss = SpreadsheetApp.openById('1qYS5TvPPpKJPcFDgYRm81ja3GgtNDCpwIExAzQqN714');
-      var sheet = ss.getSheets()[0];
-      var lastRow = sheet.getLastRow();
-      
-      if (lastRow < 2) {
-        return ContentService
-          .createTextOutput(JSON.stringify({ result: 'success', data: [], headers: [] }))
-          .setMimeType(ContentService.MimeType.JSON);
-      }
-      
-      var headers = sheet.getRange(1, 1, 1, 16).getValues()[0];
-      var dataRange = sheet.getRange(2, 1, lastRow - 1, 16).getValues();
-      
-      var records = [];
-      for (var i = 0; i < dataRange.length; i++) {
-        var row = dataRange[i];
-        // Formatear todas las celdas que sean Date a yyyy-MM-dd
-        for (var j = 0; j < row.length; j++) {
-          if (row[j] instanceof Date) {
-            row[j] = Utilities.formatDate(row[j], Session.getScriptTimeZone(), 'yyyy-MM-dd');
-          }
-        }
-        records.push({
-          rowNumber: i + 2,
-          values: row
-        });
-      }
-      
-      return ContentService
-        .createTextOutput(JSON.stringify({ result: 'success', headers: headers, data: records }))
-        .setMimeType(ContentService.MimeType.JSON);
-    }
-    
     // ========== STATUS (por defecto) ==========
     return ContentService
       .createTextOutput(JSON.stringify({ status: 'ok', message: 'Censo API activa' }))
