@@ -141,7 +141,7 @@
                             <div class="form-group">
                                 <label for="fechaNacimiento" class="form-label">
                                     <span class="material-icons-outlined form-label__icon">calendar_today</span>
-                                    Fecha de Nacimiento <span class="required">*</span>
+                                    Fecha de Nacimiento <span class="required solo-miembro">*</span><span class="form-hint--inline solo-visita" style="display: none;">(opcional)</span>
                                 </label>
                                 <input type="date" id="fechaNacimiento" name="fechaNacimiento" class="form-input" 
                                        required max="">
@@ -151,7 +151,7 @@
                             <div class="form-group">
                                 <label for="estadoCivil" class="form-label">
                                     <span class="material-icons-outlined form-label__icon">favorite</span>
-                                    Estado Civil <span class="required">*</span>
+                                    Estado Civil <span class="required solo-miembro">*</span><span class="form-hint--inline solo-visita" style="display: none;">(opcional)</span>
                                 </label>
                                 <div class="select-wrapper">
                                     <select id="estadoCivil" name="estadoCivil" class="form-select" required>
@@ -188,7 +188,7 @@
                         <div class="form-group form-group--full">
                             <label for="direccion" class="form-label">
                                 <span class="material-icons-outlined form-label__icon">home</span>
-                                Dirección <span class="required">*</span>
+                                Dirección <span class="required solo-miembro">*</span><span class="form-hint--inline solo-visita" style="display: none;">(opcional)</span>
                             </label>
                             <input type="text" id="direccion" name="direccion" class="form-input" 
                                    placeholder="Ej: Calle Echaurren 80" required autocomplete="street-address">
@@ -198,7 +198,7 @@
                         <div class="form-group">
                             <label for="comuna" class="form-label">
                                 <span class="material-icons-outlined form-label__icon">location_on</span>
-                                Comuna <span class="required">*</span>
+                                Comuna <span class="required solo-miembro">*</span><span class="form-hint--inline solo-visita" style="display: none;">(opcional)</span>
                             </label>
                             <div class="select-wrapper">
                                 <select id="comuna" name="comuna" class="form-select" required>
@@ -353,7 +353,7 @@
                         <div class="form-group form-group--full">
                             <label class="form-label">
                                 <span class="material-icons-outlined form-label__icon">water_drop</span>
-                                ¿Ha sido bautizado/a? <span class="required">*</span>
+                                ¿Ha sido bautizado/a? <span class="required solo-miembro">*</span><span class="form-hint--inline solo-visita" style="display: none;">(opcional)</span>
                             </label>
                             <div class="toggle-group">
                                 <button type="button" class="toggle-btn" id="bautizadoNo" onclick="toggleBautizado(false)">
@@ -411,6 +411,15 @@
                             </label>
                             <input type="text" id="ministerio" name="ministerio" class="form-input"
                                    placeholder="Ej: Alabanza, Escuela Dominical, Jóvenes">
+                        </div>
+
+                        <div class="form-group form-group--full">
+                            <label for="motivoOracion" class="form-label">
+                                <span class="material-icons-outlined form-label__icon">favorite_border</span>
+                                Motivo de Oración <span class="form-hint--inline">(opcional)</span>
+                            </label>
+                            <textarea id="motivoOracion" name="motivoOracion" class="form-input form-textarea" rows="4"
+                                      maxlength="1000" placeholder="Cuéntenos por qué motivo podemos orar"></textarea>
                         </div>
                     </div>
 

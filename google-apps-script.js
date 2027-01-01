@@ -11,7 +11,7 @@
  *    (o muévala allí después de crearla).
  *    Nómbrela: "Censo Iglesia Echaurren 80"
  * 
- * 3. En la fila 1, escriba estos encabezados (uno por celda, de A a P):
+ * 3. En la fila 1, escriba estos encabezados (uno por celda, de A a Q):
  *    A: Fecha Registro
  *    B: Tipo
  *    C: Iglesia Origen
@@ -28,6 +28,7 @@
  *    N: Teléfono
  *    O: Email
  *    P: Ministerio
+ *    Q: Motivo de Oración
  *
  * 4. Vaya a: Extensiones → Apps Script
  * 
@@ -106,10 +107,14 @@ function doPost(e) {
     // ========== ACCIÓN: EDITAR REGISTRO ==========
     if (data.action === 'update') {
       var rowToUpdate = data.row;
-      var values = data.values; // array con los 16 valores A-P
+      var values = data.values; // array con los 17 valores A-Q
       // N: Teléfono (índice 13) como texto, para que Sheets no lo tome como fórmula
       if (values.length > 13) {
         values[13] = comoTexto(values[13]);
+      }
+      // Q: Motivo de Oración (índice 16), texto libre
+      if (values.length > 16) {
+        values[16] = comoTexto(values[16]);
       }
       if (rowToUpdate > 1 && rowToUpdate <= sheet.getLastRow()) {
         var range = sheet.getRange(rowToUpdate, 1, 1, values.length);
@@ -173,7 +178,8 @@ function doPost(e) {
       fechaConversion,         // M: Fecha Conversión
       comoTexto(data.telefono),// N: Teléfono (como texto: empieza con +)
       data.email || '',        // O: Email
-      data.ministerio || ''    // P: Ministerio (solo miembros)
+      data.ministerio || '',   // P: Ministerio (solo miembros)
+      comoTexto(data.motivoOracion) // Q: Motivo de Oración
     ]);
     
     return ContentService
@@ -277,8 +283,8 @@ function obtenerRegistros(sheet) {
       .setMimeType(ContentService.MimeType.JSON);
   }
   
-  var headers = sheet.getRange(1, 1, 1, 16).getValues()[0];
-  var dataRange = sheet.getRange(2, 1, lastRow - 1, 16).getValues();
+  var headers = sheet.getRange(1, 1, 1, 17).getValues()[0];
+  var dataRange = sheet.getRange(2, 1, lastRow - 1, 17).getValues();
   
   var records = [];
   for (var i = 0; i < dataRange.length; i++) {

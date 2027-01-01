@@ -251,13 +251,13 @@ function validateStep1() {
     }
 
     var fechaNac = document.getElementById('fechaNacimiento');
-    if (!fechaNac.value) {
+    if (tipoAsistente === 'MIEMBRO' && !fechaNac.value) {
         showFieldError('fechaNacimiento');
         isValid = false;
     }
 
     var estadoCivil = document.getElementById('estadoCivil');
-    if (!estadoCivil.value) {
+    if (tipoAsistente === 'MIEMBRO' && !estadoCivil.value) {
         showFieldError('estadoCivil');
         isValid = false;
     }
@@ -272,13 +272,13 @@ function validateStep2() {
     var isValid = true;
 
     var direccion = document.getElementById('direccion');
-    if (!direccion.value.trim()) {
+    if (tipoAsistente === 'MIEMBRO' && !direccion.value.trim()) {
         showFieldError('direccion');
         isValid = false;
     }
 
     var comuna = document.getElementById('comuna');
-    if (!comuna.value) {
+    if (tipoAsistente === 'MIEMBRO' && !comuna.value) {
         showFieldError('comuna');
         isValid = false;
     }
@@ -312,7 +312,7 @@ function validateStep2() {
 function validateStep3() {
     var isValid = true;
 
-    if (esBautizado === null) {
+    if (tipoAsistente === 'MIEMBRO' && esBautizado === null) {
         showFieldError('bautizado');
         isValid = false;
     }
@@ -323,6 +323,31 @@ function validateStep3() {
 // ========================================
 // TOGGLE: TIPO ASISTENTE (MIEMBRO / VISITA)
 // ========================================
+
+/**
+ * Ajusta los campos que solo son obligatorios para miembros:
+ * a las visitas solo se les exige nombre y apellido.
+ * @param {boolean} esMiembro
+ */
+function actualizarObligatorios(esMiembro) {
+    var asteriscos = document.querySelectorAll('.solo-miembro');
+    for (var i = 0; i < asteriscos.length; i++) {
+        asteriscos[i].style.display = esMiembro ? '' : 'none';
+    }
+    var opcionales = document.querySelectorAll('.solo-visita');
+    for (var j = 0; j < opcionales.length; j++) {
+        opcionales[j].style.display = esMiembro ? 'none' : '';
+    }
+
+    var campos = ['fechaNacimiento', 'estadoCivil', 'direccion', 'comuna', 'bautizado'];
+    for (var k = 0; k < campos.length; k++) {
+        var campo = document.getElementById(campos[k]);
+        if (campo.type !== 'hidden') {
+            campo.required = esMiembro;
+        }
+        clearFieldError(campo);
+    }
+}
 
 /**
  * Activa/desactiva el tipo de asistente y muestra el campo de iglesia de origen si es visita.
@@ -345,6 +370,8 @@ function toggleTipoAsistente(value) {
     step1Fields.style.animation = 'none';
     step1Fields.offsetHeight;
     step1Fields.style.animation = '';
+
+    actualizarObligatorios(value === 'MIEMBRO');
 
     // Campo Ministerio (paso 3): solo para miembros
     var ministerioContainer = document.getElementById('ministerioContainer');
@@ -649,7 +676,8 @@ function collectFormData() {
         anioConversion: document.getElementById('anioConversion').value,
         telefono: telefonoCompleto,
         email: document.getElementById('email').value.trim(),
-        ministerio: tipoAsistente === 'MIEMBRO' ? document.getElementById('ministerio').value.trim() : ''
+        ministerio: tipoAsistente === 'MIEMBRO' ? document.getElementById('ministerio').value.trim() : '',
+        motivoOracion: document.getElementById('motivoOracion').value.trim()
     };
 }
 
@@ -679,6 +707,7 @@ function resetForm() {
     document.getElementById('iglesiaOrigen').value = '';
     document.getElementById('ministerioContainer').style.display = 'none';
     document.getElementById('ministerio').value = '';
+    document.getElementById('motivoOracion').value = '';
 
     // Reset teléfono y email
     document.getElementById('codigoPais').value = '+56';
@@ -950,7 +979,7 @@ function filterAdminTable() {
 function escapeHtml(str) {
     var div = document.createElement('div');
     div.appendChild(document.createTextNode(str));
-    return div.innerHTML;
+    return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 // ========================================
@@ -971,8 +1000,9 @@ function openEditModal(index) {
     // Índices de columnas que contienen fechas (Fecha Registro=0, Fecha Nacimiento=5)
     // Columnas: 0-FechaReg, 1-Tipo, 2-IglesiaOrigen, 3-Nombre, 4-Apellido, 5-FechaNac,
     //           6-EstadoCivil, 7-Dirección, 8-Comuna, 9-Profesión, 10-Hijos, 11-Bautizado,
-    //           12-FechaConversión, 13-Teléfono, 14-Email, 15-Ministerio
+    //           12-FechaConversión, 13-Teléfono, 14-Email, 15-Ministerio, 16-MotivoOración
     var dateColumns = [0, 5];
+    var textareaColumns = [16]; // texto largo: conserva los saltos de línea
 
     for (var i = 0; i < adminHeaders.length; i++) {
         var readOnly = (i === 0) ? ' readonly style="background:#f5f5f5; cursor:not-allowed;"' : '';
@@ -980,7 +1010,11 @@ function openEditModal(index) {
         var inputType = (dateColumns.indexOf(i) !== -1) ? 'date' : 'text';
         html += '<div class="edit-field">';
         html += '<label>' + escapeHtml(adminHeaders[i]) + '</label>';
-        html += '<input type="' + inputType + '" id="editField_' + i + '" value="' + escapeHtml(cellValue) + '"' + readOnly + '>';
+        if (textareaColumns.indexOf(i) !== -1) {
+            html += '<textarea id="editField_' + i + '" class="form-input form-textarea" rows="4">' + escapeHtml(cellValue) + '</textarea>';
+        } else {
+            html += '<input type="' + inputType + '" id="editField_' + i + '" value="' + escapeHtml(cellValue) + '"' + readOnly + '>';
+        }
         html += '</div>';
     }
     body.innerHTML = html;

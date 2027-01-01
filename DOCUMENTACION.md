@@ -38,7 +38,7 @@ Censo Iglesia/
 │   └── styles.css                                # Estilos completos
 ├── js/
 │   └── app.js                                    # Lógica del frontend
-├── google-apps-script.js                         # Código backend para Google Apps Script (316 líneas)
+├── google-apps-script.js                         # Código backend para Google Apps Script (322 líneas)
 ├── NEGRO Propuesta colores logo echaurren.png    # Logo de la iglesia
 ├── favicon.ico                                   # Favicon formato ICO
 ├── favicon.png                                   # Favicon formato PNG
@@ -76,6 +76,8 @@ Al iniciar el registro, el Paso 1 muestra **únicamente** la pregunta "¿Es miem
 
 #### Campos del formulario de registro:
 
+> A las visitas solo se les exige **nombre y apellido** (además de elegir el tipo). `actualizarObligatorios()` ajusta los asteriscos al elegir Miembro o Visita.
+
 **Paso 1 — Información Personal:**
 | Campo | ID | Tipo | Requerido |
 |---|---|---|---|
@@ -83,14 +85,14 @@ Al iniciar el registro, el Paso 1 muestra **únicamente** la pregunta "¿Es miem
 | Iglesia de origen | `iglesiaOrigen` | Texto (condicional: solo visitas) | No |
 | Nombre | `nombre` | Texto | Sí |
 | Apellido | `apellido` | Texto | Sí |
-| Fecha de nacimiento | `fechaNacimiento` | Date | Sí |
-| Estado civil | `estadoCivil` | Select | Sí |
+| Fecha de nacimiento | `fechaNacimiento` | Date | Solo miembros |
+| Estado civil | `estadoCivil` | Select | Solo miembros |
 
 **Paso 2 — Contacto y Familia:**
 | Campo | ID | Tipo | Requerido |
 |---|---|---|---|
-| Dirección | `direccion` | Texto | Sí |
-| Comuna | `comuna` | Select (34 comunas de Santiago) | Sí |
+| Dirección | `direccion` | Texto | Solo miembros |
+| Comuna | `comuna` | Select (34 comunas de Santiago) | Solo miembros |
 | Profesión | `profesion` | Texto | No |
 | Teléfono | `telefono` + `codigoPais` | Tel + Select (código país con bandera) | No* |
 | Email | `email` | Email | No* |
@@ -102,10 +104,11 @@ Al iniciar el registro, el Paso 1 muestra **únicamente** la pregunta "¿Es miem
 **Paso 3 — Vida Espiritual:**
 | Campo | ID | Tipo | Requerido |
 |---|---|---|---|
-| ¿Ha sido bautizado? | `bautizado` | Toggle Sí/No | Sí |
+| ¿Ha sido bautizado? | `bautizado` | Toggle Sí/No | Solo miembros |
 | Mes de conversión | `mesConversion` | Select | No |
 | Año de conversión | `anioConversion` | Number (1950 - año actual, calculado en `initDateLimits()`) | No |
 | ¿Pertenece a algún Ministerio? | `ministerio` | Texto (condicional: solo miembros) | No |
+| Motivo de Oración | `motivoOracion` | Textarea (máx. 1000 caracteres; miembros y visitas) | No |
 
 #### Dependencias externas:
 - **Google Fonts**: `Inter` (sans-serif) + `Playfair Display` (display)
@@ -265,7 +268,8 @@ var deletingRow = null;    // Fila a eliminar
     anioConversion: '',          // ej: '2010'
     telefono: '',                // ej: '+56 912345678'
     email: '',                   // ej: 'usuario@correo.com'
-    ministerio: ''               // Solo si es MIEMBRO
+    ministerio: '',              // Solo si es MIEMBRO
+    motivoOracion: ''
 }
 ```
 
@@ -300,7 +304,7 @@ var deletingRow = null;    // Fila a eliminar
 
 ### 4.5 `google-apps-script.js`
 
-Código backend para Google Apps Script. Contiene instrucciones de instalación (líneas 1-69) y el código ejecutable (líneas 70-316).
+Código backend para Google Apps Script. Contiene instrucciones de instalación (líneas 1-70) y el código ejecutable (líneas 71-322).
 
 #### Configuración:
 - **Spreadsheet ID**: `1qYS5TvPPpKJPcFDgYRm81ja3GgtNDCpwIExAzQqN714`
@@ -326,6 +330,7 @@ Código backend para Google Apps Script. Contiene instrucciones de instalación 
 | 14 | N | Teléfono | Texto (ej: "+56 912345678"; se guarda con apóstrofo, ver `comoTexto`) |
 | 15 | O | Email | Texto |
 | 16 | P | Ministerio | Texto (solo miembros) |
+| 17 | Q | Motivo de Oración | Texto |
 
 #### Función `doPost(e)`:
 
@@ -343,7 +348,7 @@ Maneja 4 tipos de acciones según el campo `action` del JSON recibido. **Todas l
 2. Construye `hijos` como string separado por comas, o "No tiene"
 3. Formatea `bautizado` como "Sí" o "No"
 4. Pasa el teléfono por `comoTexto()` para que Sheets no lo interprete como fórmula
-5. Ejecuta `appendRow` con 16 valores (A-P)
+5. Ejecuta `appendRow` con 17 valores (A-Q)
 
 > En la acción `update` también se aplica `comoTexto()` al Teléfono (índice 13), para que editar desde el panel admin no reintroduzca el error.
 
@@ -372,11 +377,11 @@ Público. Solo retorna `{ status: 'ok', message: 'Censo API activa' }`; nunca en
 ```javascript
 {
     result: 'success',
-    headers: ['Fecha Registro', 'Tipo', ...],    // Array de 16 strings
+    headers: ['Fecha Registro', 'Tipo', ...],    // Array de 17 strings
     data: [
         {
             rowNumber: 2,                         // Número de fila en la hoja (1-indexed)
-            values: ['2026-02-25', 'MIEMBRO', ...] // Array de 16 valores
+            values: ['2026-02-25', 'MIEMBRO', ...] // Array de 17 valores
         },
         // ...
     ]
@@ -474,6 +479,7 @@ C: Iglesia Origen    H: Dirección          M: Fecha Conversión
 D: Nombre            I: Comuna             N: Teléfono
 E: Apellido          J: Profesión          O: Email
                                            P: Ministerio
+                                           Q: Motivo de Oración
 ```
 
 ### 6.5 Hoja de Cálculo en Uso
@@ -489,7 +495,7 @@ E: Apellido          J: Profesión          O: Email
 Cada vez que se modifique `google-apps-script.js`:
 
 1. Abrir la hoja → **Extensiones → Apps Script**
-2. Reemplazar el código por el de `google-apps-script.js` (desde `function doPost(e)` en adelante, línea 70)
+2. Reemplazar el código por el de `google-apps-script.js` (desde `function doPost(e)` en adelante, línea 71)
 3. Guardar (Ctrl+S)
 4. **Implementar → Administrar implementaciones** → ícono de lápiz (Editar)
 5. En **Versión**, elegir **Nueva versión** → **Implementar**
@@ -540,7 +546,7 @@ Agregar estilos si el campo tiene un diseño especial (ej: grupo de inputs combi
 
 ### Paso 4: `google-apps-script.js`
 1. Agregar el campo en el `appendRow` de la sección "NUEVO REGISTRO"
-2. Actualizar el número de columnas en `getRange` de `doGet` (actualmente 16)
+2. Actualizar el número de columnas en los `getRange` de `obtenerRegistros` (actualmente 17)
 3. Actualizar las instrucciones de encabezados en los comentarios
 
 ### Paso 5: Google Sheets
@@ -611,6 +617,7 @@ Santiago, Providencia, Las Condes, Ñuñoa, Macul, La Florida, Puente Alto, Maip
 | 2026-11-27 | Teléfono guardado como texto (`comoTexto`) para evitar error de fórmula en Sheets; función `repararTelefonos()` para registros antiguos |
 | 2027-01-01 | La contraseña del panel admin se valida en el backend; listar, editar y eliminar exigen contraseña |
 | 2027-01-01 | El año máximo de conversión se calcula automáticamente |
+| 2027-01-01 | Visitas: solo nombre y apellido obligatorios. Campo "Motivo de Oración" (ambos tipos), columna Q |
 
 ---
 

@@ -391,6 +391,12 @@ body {
     box-shadow: 0 0 0 3px rgba(192, 57, 43, 0.1);
 }
 
+.form-textarea {
+    resize: vertical;
+    min-height: 100px;
+    line-height: 1.5;
+}
+
 /* --- Phone Input Group --- */
 .phone-input-group {
     display: flex;
