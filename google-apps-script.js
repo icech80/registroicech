@@ -11,7 +11,7 @@
  *    (o muévala allí después de crearla).
  *    Nómbrela: "Censo Iglesia Echaurren 80"
  * 
- * 3. En la fila 1, escriba estos encabezados (uno por celda, de A a Q):
+ * 3. En la fila 1, escriba estos encabezados (uno por celda, de A a R):
  *    A: Fecha Registro
  *    B: Tipo
  *    C: Iglesia Origen
@@ -29,6 +29,7 @@
  *    O: Email
  *    P: Ministerio
  *    Q: Motivo de Oración
+ *    R: Foto (la escribe configurarFotos)
  *
  * 4. Vaya a: Extensiones → Apps Script
  * 
@@ -61,6 +62,11 @@
  *       "Propiedades de la secuencia de comandos" → agregar propiedad
  *     - Propiedad: ADMIN_PASSWORD    Valor: la contraseña elegida
  * 
+ * 12. Active las fotos: en el menú de funciones del editor elija
+ *     "configurarFotos", presione "Ejecutar" y autorice el acceso a
+ *     Google Drive. Crea una carpeta privada para las fotos. Hágalo
+ *     ANTES de implementar.
+ * 
  * ¡Listo! El formulario ya guardará los datos automáticamente.
  * 
  * =====================================================
@@ -84,6 +90,12 @@ function doPost(e) {
       if (data.action === 'getAll') {
         return obtenerRegistros(sheet);
       }
+      if (data.action === 'getFoto') {
+        return obtenerFoto(sheet, data);
+      }
+      if (data.action === 'setFoto') {
+        return cambiarFoto(sheet, data);
+      }
       if (data.action !== 'update' && data.action !== 'delete') {
         return respuestaJson({ result: 'error', message: 'Acción desconocida' });
       }
@@ -93,7 +105,9 @@ function doPost(e) {
     if (data.action === 'delete') {
       var rowToDelete = data.row; // número de fila (1-indexed)
       if (rowToDelete > 1 && rowToDelete <= sheet.getLastRow()) {
+        var fotoEliminada = sheet.getRange(rowToDelete, COLUMNA_FOTO).getValue();
         sheet.deleteRow(rowToDelete);
+        enviarFotoAPapelera(fotoEliminada);
         return ContentService
           .createTextOutput(JSON.stringify({ result: 'success', message: 'Registro eliminado' }))
           .setMimeType(ContentService.MimeType.JSON);
@@ -107,7 +121,7 @@ function doPost(e) {
     // ========== ACCIÓN: EDITAR REGISTRO ==========
     if (data.action === 'update') {
       var rowToUpdate = data.row;
-      var values = data.values; // array con los 17 valores A-Q
+      var values = data.values.slice(0, 17); // A-Q; la foto (R) solo cambia con setFoto
       // N: Teléfono (índice 13) como texto, para que Sheets no lo tome como fórmula
       if (values.length > 13) {
         values[13] = comoTexto(values[13]);
@@ -161,6 +175,19 @@ function doPost(e) {
       bautizado = 'No';
     }
     
+    // Guardar la foto (opcional). Si falla, el registro se guarda igual.
+    var fotoId = '';
+    var estadoFoto = '';
+    if (data.foto) {
+      try {
+        fotoId = guardarFoto(data);
+        estadoFoto = 'ok';
+      } catch (errorFoto) {
+        console.error('Error al guardar la foto: ' + errorFoto);
+        estadoFoto = 'error';
+      }
+    }
+    
     // Agregar fila
     sheet.appendRow([
       new Date(),              // A: Fecha Registro
@@ -179,11 +206,12 @@ function doPost(e) {
       comoTexto(data.telefono),// N: Teléfono (como texto: empieza con +)
       data.email || '',        // O: Email
       data.ministerio || '',   // P: Ministerio (solo miembros)
-      comoTexto(data.motivoOracion) // Q: Motivo de Oración
+      comoTexto(data.motivoOracion), // Q: Motivo de Oración
+      fotoId                   // R: Foto (ID del archivo en Drive)
     ]);
     
     return ContentService
-      .createTextOutput(JSON.stringify({ result: 'success' }))
+      .createTextOutput(JSON.stringify({ result: 'success', foto: estadoFoto }))
       .setMimeType(ContentService.MimeType.JSON);
       
   } catch (error) {
@@ -191,6 +219,116 @@ function doPost(e) {
       .createTextOutput(JSON.stringify({ result: 'error', message: error.toString() }))
       .setMimeType(ContentService.MimeType.JSON);
   }
+}
+
+// ========== FOTOS ==========
+var COLUMNA_FOTO = 18; // R
+var MAX_FOTO_BASE64 = 2000000; // ~1,5 MB; el formulario envía unos 200 KB
+
+/**
+ * EJECUTAR A MANO UNA VEZ, antes de implementar: elegir "configurarFotos" en el
+ * menú de funciones y presionar "Ejecutar". Pide la autorización de Drive, crea la
+ * carpeta privada de fotos y escribe el encabezado "Foto" en R1.
+ * Ejecutarla de nuevo no crea otra carpeta.
+ */
+function configurarFotos() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('CARPETA_FOTOS_ID');
+  var carpeta;
+  if (id) {
+    carpeta = DriveApp.getFolderById(id);
+  } else {
+    carpeta = DriveApp.createFolder('Fotos Censo Iglesia (privado)');
+    props.setProperty('CARPETA_FOTOS_ID', carpeta.getId());
+  }
+
+  var sheet = SpreadsheetApp.openById('1qYS5TvPPpKJPcFDgYRm81ja3GgtNDCpwIExAzQqN714').getSheets()[0];
+  var encabezado = sheet.getRange(1, COLUMNA_FOTO);
+  if (!encabezado.getValue()) {
+    encabezado.setValue('Foto');
+  }
+  Logger.log('Listo. Carpeta de fotos: ' + carpeta.getUrl());
+}
+
+/**
+ * Valida la foto recibida (data URL JPEG) y la guarda en la carpeta privada.
+ * Retorna el ID del archivo. Lanza un error si no es válida.
+ */
+function guardarFoto(data) {
+  var prefijo = 'data:image/jpeg;base64,';
+  if (data.consentimientoFoto !== true) {
+    throw new Error('Falta la autorización para guardar la foto');
+  }
+  if (typeof data.foto !== 'string' || data.foto.indexOf(prefijo) !== 0 || data.foto.length > MAX_FOTO_BASE64) {
+    throw new Error('La foto no es válida o es muy grande');
+  }
+  var bytes = Utilities.base64Decode(data.foto.substring(prefijo.length));
+  // Firma JPEG: FF D8 FF (Apps Script usa bytes con signo)
+  if (bytes.length < 3 || (bytes[0] & 255) !== 255 || (bytes[1] & 255) !== 216 || (bytes[2] & 255) !== 255) {
+    throw new Error('El archivo no es una imagen JPEG');
+  }
+  var carpetaId = PropertiesService.getScriptProperties().getProperty('CARPETA_FOTOS_ID');
+  if (!carpetaId) {
+    throw new Error('Falta ejecutar configurarFotos en Apps Script');
+  }
+
+  var ahora = new Date();
+  var persona = (String(data.apellido || '') + ' ' + String(data.nombre || '')).trim().substring(0, 100);
+  var archivo = DriveApp.getFolderById(carpetaId)
+    .createFile(Utilities.newBlob(bytes, 'image/jpeg', persona + ' - ' + ahora.getTime() + '.jpg'));
+  archivo.setDescription('Uso de la foto autorizado el ' + ahora.toISOString());
+  return archivo.getId();
+}
+
+/**
+ * Envía una foto a la papelera de Drive. Si falla, solo lo deja en el registro.
+ */
+function enviarFotoAPapelera(fotoId) {
+  if (!fotoId) {
+    return;
+  }
+  try {
+    DriveApp.getFileById(String(fotoId)).setTrashed(true);
+  } catch (error) {
+    console.error('No se pudo eliminar la foto ' + fotoId + ': ' + error);
+  }
+}
+
+/**
+ * Comprueba que la fila siga siendo la misma persona y foto que veía el panel.
+ * Así un cambio en la hoja no asigna ni muestra la foto de otra persona.
+ */
+function filaCoincide(sheet, data) {
+  if (!(data.row > 1 && data.row <= sheet.getLastRow())) {
+    return false;
+  }
+  var fila = sheet.getRange(data.row, 1, 1, COLUMNA_FOTO).getValues()[0];
+  return String(fila[3]) === String(data.nombre) &&
+    String(fila[4]) === String(data.apellido) &&
+    String(fila[COLUMNA_FOTO - 1]) === String(data.fotoId || '');
+}
+
+var MENSAJE_FILA_CAMBIADA = 'El registro cambió. Cierre la ficha y presione "Actualizar"';
+
+function obtenerFoto(sheet, data) {
+  if (!data.fotoId || !filaCoincide(sheet, data)) {
+    return respuestaJson({ result: 'error', message: MENSAJE_FILA_CAMBIADA });
+  }
+  var bytes = DriveApp.getFileById(data.fotoId).getBlob().getBytes();
+  return respuestaJson({ result: 'success', foto: 'data:image/jpeg;base64,' + Utilities.base64Encode(bytes) });
+}
+
+/**
+ * Agrega o reemplaza la foto de una fila; si "foto" viene vacía, la quita.
+ */
+function cambiarFoto(sheet, data) {
+  if (!filaCoincide(sheet, data)) {
+    return respuestaJson({ result: 'error', message: MENSAJE_FILA_CAMBIADA });
+  }
+  var nuevaId = data.foto ? guardarFoto(data) : '';
+  sheet.getRange(data.row, COLUMNA_FOTO).setValue(nuevaId);
+  enviarFotoAPapelera(data.fotoId);
+  return respuestaJson({ result: 'success', fotoId: nuevaId });
 }
 
 /**
@@ -283,8 +421,8 @@ function obtenerRegistros(sheet) {
       .setMimeType(ContentService.MimeType.JSON);
   }
   
-  var headers = sheet.getRange(1, 1, 1, 17).getValues()[0];
-  var dataRange = sheet.getRange(2, 1, lastRow - 1, 17).getValues();
+  var headers = sheet.getRange(1, 1, 1, 18).getValues()[0];
+  var dataRange = sheet.getRange(2, 1, lastRow - 1, 18).getValues();
   
   var records = [];
   for (var i = 0; i < dataRange.length; i++) {

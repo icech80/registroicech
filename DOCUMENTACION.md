@@ -38,7 +38,7 @@ Censo Iglesia/
 │   └── styles.css                                # Estilos completos
 ├── js/
 │   └── app.js                                    # Lógica del frontend
-├── google-apps-script.js                         # Código backend para Google Apps Script (322 líneas)
+├── google-apps-script.js                         # Código backend para Google Apps Script (460 líneas)
 ├── NEGRO Propuesta colores logo echaurren.png    # Logo de la iglesia
 ├── favicon.ico                                   # Favicon formato ICO
 ├── favicon.png                                   # Favicon formato PNG
@@ -87,6 +87,8 @@ Al iniciar el registro, el Paso 1 muestra **únicamente** la pregunta "¿Es miem
 | Apellido | `apellido` | Texto | Sí |
 | Fecha de nacimiento | `fechaNacimiento` | Date | Solo miembros |
 | Estado civil | `estadoCivil` | Select | Solo miembros |
+| Foto | `fotoCamara` / `fotoGaleria` | Cámara o archivo; se reduce a 800 px en JPEG | No |
+| Autorización de la foto | `fotoConsentimiento` | Checkbox (aparece al agregar foto) | Solo si hay foto |
 
 **Paso 2 — Contacto y Familia:**
 | Campo | ID | Tipo | Requerido |
@@ -123,6 +125,7 @@ Página independiente para el panel de administración. Accesible vía URL `/adm
 #### Contenido:
 - **Login**: Formulario de contraseña centrado en pantalla. Al autenticarse correctamente muestra el dashboard.
 - **Dashboard**: Estadísticas, tabla CRUD con búsqueda, edición y eliminación de registros.
+- **Ficha**: Datos de la persona con su foto; permite agregarla, cambiarla o quitarla.
 - **Modales**: Editar registro y confirmar eliminación.
 - **Botones "Cancelar" y "Salir"**: Redirigen a `index.html`.
 
@@ -236,6 +239,17 @@ var deletingRow = null;    // Fila a eliminar
 | `addHijo()` | Agrega campo nuevo para nombre de hijo |
 | `removeHijo(btn)` | Elimina campo de hijo (mínimo 1) |
 
+#### Funciones — Foto:
+
+| Función | Descripción |
+|---|---|
+| `reducirFoto(file)` | Reduce la imagen a 800 px, la convierte a JPEG y elimina metadatos (GPS) |
+| `seleccionarFoto(input)` | Procesa la foto del formulario y muestra la vista previa |
+| `quitarFoto()` | Quita la foto y la autorización |
+| `openFicha(index)` / `closeFicha()` | Abre o cierra la ficha en el panel admin |
+| `cargarFotoFicha()` | Pide la foto al backend (`getFoto`) |
+| `cambiarFotoFicha(input)` / `quitarFotoFicha()` | Cambia o quita la foto desde la ficha (`setFoto`) |
+
 #### Funciones — Envío de Datos:
 
 | Función | Descripción |
@@ -269,7 +283,9 @@ var deletingRow = null;    // Fila a eliminar
     telefono: '',                // ej: '+56 912345678'
     email: '',                   // ej: 'usuario@correo.com'
     ministerio: '',              // Solo si es MIEMBRO
-    motivoOracion: ''
+    motivoOracion: '',
+    foto: '',                    // data URL JPEG, o vacío
+    consentimientoFoto: true | false
 }
 ```
 
@@ -304,7 +320,7 @@ var deletingRow = null;    // Fila a eliminar
 
 ### 4.5 `google-apps-script.js`
 
-Código backend para Google Apps Script. Contiene instrucciones de instalación (líneas 1-70) y el código ejecutable (líneas 71-322).
+Código backend para Google Apps Script. Contiene instrucciones de instalación (líneas 1-76) y el código ejecutable (líneas 77-460).
 
 #### Configuración:
 - **Spreadsheet ID**: `1qYS5TvPPpKJPcFDgYRm81ja3GgtNDCpwIExAzQqN714`
@@ -331,14 +347,17 @@ Código backend para Google Apps Script. Contiene instrucciones de instalación 
 | 15 | O | Email | Texto |
 | 16 | P | Ministerio | Texto (solo miembros) |
 | 17 | Q | Motivo de Oración | Texto |
+| 18 | R | Foto | ID del archivo en Drive (no editar a mano) |
 
 #### Función `doPost(e)`:
 
-Maneja 4 tipos de acciones según el campo `action` del JSON recibido. **Todas las que llevan `action` exigen el campo `password`**; solo crear un registro es público. Una acción desconocida se rechaza.
+Maneja 6 tipos de acciones según el campo `action` del JSON recibido. **Todas las que llevan `action` exigen el campo `password`**; solo crear un registro es público. Una acción desconocida se rechaza.
 
 | Acción | Campo `action` | Parámetros | Descripción |
 |---|---|---|---|
 | Listar | `'getAll'` | `password` | Retorna todos los registros con headers |
+| Ver foto | `'getFoto'` | `password`, `row`, `nombre`, `apellido`, `fotoId` | Retorna la foto en base64 |
+| Cambiar foto | `'setFoto'` | Los anteriores, `foto`, `consentimientoFoto` | Agrega, reemplaza o quita (si `foto` viene vacía) |
 | Eliminar | `'delete'` | `password`, `row` (número de fila) | Elimina la fila indicada |
 | Editar | `'update'` | `password`, `row`, `values` (array) | Reemplaza los valores de la fila |
 | Crear | (ninguno/defecto) | Todos los campos del formulario | Agrega nueva fila con `appendRow` |
@@ -348,9 +367,17 @@ Maneja 4 tipos de acciones según el campo `action` del JSON recibido. **Todas l
 2. Construye `hijos` como string separado por comas, o "No tiene"
 3. Formatea `bautizado` como "Sí" o "No"
 4. Pasa el teléfono por `comoTexto()` para que Sheets no lo interprete como fórmula
-5. Ejecuta `appendRow` con 17 valores (A-Q)
+5. Ejecuta `appendRow` con 18 valores (A-R)
 
 > En la acción `update` también se aplica `comoTexto()` al Teléfono (índice 13), para que editar desde el panel admin no reintroduzca el error.
+
+#### Fotos en Google Drive:
+
+- `configurarFotos()` se ejecuta a mano **una vez**, antes de implementar: pide permiso de Drive, crea la carpeta privada "Fotos Censo Iglesia (privado)", guarda su ID en la propiedad `CARPETA_FOTOS_ID` y escribe el encabezado R1.
+- `guardarFoto()` exige la autorización, acepta solo JPEG de hasta ~1,5 MB y anota la fecha de autorización en la descripción del archivo.
+- Si la foto falla al registrarse, los demás datos se guardan igual y la respuesta trae `foto: 'error'`.
+- `getFoto` y `setFoto` se rechazan si la fila ya no corresponde a la persona que mostraba el panel.
+- Al eliminar un registro, o cambiar o quitar su foto, el archivo anterior va a la papelera de Drive.
 
 #### Función `comoTexto(valor)`:
 
@@ -377,11 +404,11 @@ Público. Solo retorna `{ status: 'ok', message: 'Censo API activa' }`; nunca en
 ```javascript
 {
     result: 'success',
-    headers: ['Fecha Registro', 'Tipo', ...],    // Array de 17 strings
+    headers: ['Fecha Registro', 'Tipo', ...],    // Array de 18 strings
     data: [
         {
             rowNumber: 2,                         // Número de fila en la hoja (1-indexed)
-            values: ['2026-02-25', 'MIEMBRO', ...] // Array de 17 valores
+            values: ['2026-02-25', 'MIEMBRO', ...] // Array de 18 valores
         },
         // ...
     ]
@@ -480,6 +507,7 @@ D: Nombre            I: Comuna             N: Teléfono
 E: Apellido          J: Profesión          O: Email
                                            P: Ministerio
                                            Q: Motivo de Oración
+                                           R: Foto
 ```
 
 ### 6.5 Hoja de Cálculo en Uso
@@ -495,7 +523,7 @@ E: Apellido          J: Profesión          O: Email
 Cada vez que se modifique `google-apps-script.js`:
 
 1. Abrir la hoja → **Extensiones → Apps Script**
-2. Reemplazar el código por el de `google-apps-script.js` (desde `function doPost(e)` en adelante, línea 71)
+2. Reemplazar el código por el de `google-apps-script.js` (desde `function doPost(e)` en adelante, línea 77)
 3. Guardar (Ctrl+S)
 4. **Implementar → Administrar implementaciones** → ícono de lápiz (Editar)
 5. En **Versión**, elegir **Nueva versión** → **Implementar**
@@ -522,6 +550,7 @@ El cambio rige de inmediato, sin volver a implementar. Si la propiedad no existe
 | CORS | Google Apps Script maneja CORS; fallback a `no-cors` si falla |
 | Validación de email | Regex del lado del cliente |
 | Validación de teléfono | Regex del lado del cliente (7-15 dígitos) |
+| Fotos | Carpeta privada de Drive, sin enlaces públicos; solo se ven en el panel con contraseña. No compartir la carpeta |
 | Google Apps Script | Validación de rango de filas antes de editar/eliminar |
 
 > **Nota**: La contraseña antigua, que estaba en `app.js`, sigue visible en el historial público de Git. No reutilizarla.
@@ -546,7 +575,7 @@ Agregar estilos si el campo tiene un diseño especial (ej: grupo de inputs combi
 
 ### Paso 4: `google-apps-script.js`
 1. Agregar el campo en el `appendRow` de la sección "NUEVO REGISTRO"
-2. Actualizar el número de columnas en los `getRange` de `obtenerRegistros` (actualmente 17)
+2. Actualizar el número de columnas en los `getRange` de `obtenerRegistros` (actualmente 18)
 3. Actualizar las instrucciones de encabezados en los comentarios
 
 ### Paso 5: Google Sheets
@@ -618,6 +647,7 @@ Santiago, Providencia, Las Condes, Ñuñoa, Macul, La Florida, Puente Alto, Maip
 | 2027-01-01 | La contraseña del panel admin se valida en el backend; listar, editar y eliminar exigen contraseña |
 | 2027-01-01 | El año máximo de conversión se calcula automáticamente |
 | 2027-01-01 | Visitas: solo nombre y apellido obligatorios. Campo "Motivo de Oración" (ambos tipos), columna Q |
+| 2027-01-01 | Foto opcional con autorización (carpeta privada de Drive), ficha en el panel admin, columna R |
 
 ---
 

@@ -16,6 +16,8 @@ const totalSteps = 3;
 let tieneHijos = null;
 let esBautizado = null;
 let tipoAsistente = null;
+var fotoRegistro = '';     // Foto reducida (data URL JPEG), vacía si no hay
+var fotoSeleccionId = 0;   // Descarta reducciones que quedaron obsoletas
 
 // Inicialización
 document.addEventListener('DOMContentLoaded', function () {
@@ -262,6 +264,12 @@ function validateStep1() {
         isValid = false;
     }
 
+    // La foto es opcional, pero si se agrega requiere autorización
+    if (fotoRegistro && !document.getElementById('fotoConsentimiento').checked) {
+        showFieldError('fotoConsentimiento');
+        isValid = false;
+    }
+
     return isValid;
 }
 
@@ -465,6 +473,84 @@ function removeHijo(btn) {
 }
 
 // ========================================
+// FOTO
+// ========================================
+
+/**
+ * Reduce una imagen a 800 px por lado como máximo y la convierte a JPEG.
+ * Al redibujarla también se eliminan los metadatos (como la ubicación GPS).
+ * @param {File} file
+ * @returns {Promise<string>} data URL JPEG.
+ */
+function reducirFoto(file) {
+    return new Promise(function (resolve, reject) {
+        var url = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function () {
+            URL.revokeObjectURL(url);
+            var escala = Math.min(1, 800 / Math.max(img.naturalWidth, img.naturalHeight));
+            var canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(img.naturalWidth * escala));
+            canvas.height = Math.max(1, Math.round(img.naturalHeight * escala));
+            var ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            var dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+            if (dataUrl.indexOf('data:image/jpeg;base64,') === 0) {
+                resolve(dataUrl);
+            } else {
+                reject(new Error('No se pudo convertir la imagen'));
+            }
+        };
+        img.onerror = function () {
+            URL.revokeObjectURL(url);
+            reject(new Error('Formato de imagen no compatible'));
+        };
+        img.src = url;
+    });
+}
+
+/**
+ * Procesa la foto elegida en el formulario y muestra la vista previa.
+ * @param {HTMLInputElement} input
+ */
+function seleccionarFoto(input) {
+    var file = input.files[0];
+    input.value = ''; // permite volver a elegir el mismo archivo
+    if (!file) return;
+
+    quitarFoto();
+    var seleccion = fotoSeleccionId;
+    reducirFoto(file).then(function (dataUrl) {
+        if (seleccion !== fotoSeleccionId) return;
+        fotoRegistro = dataUrl;
+        document.getElementById('fotoPreview').src = dataUrl;
+        document.getElementById('fotoPreview').style.display = '';
+        document.getElementById('fotoQuitar').style.display = '';
+        document.getElementById('fotoConsentimientoContainer').style.display = '';
+    }).catch(function () {
+        if (seleccion !== fotoSeleccionId) return;
+        showFieldError('foto', 'No se pudo leer la imagen. Intente con otra foto (JPG o PNG).');
+    });
+}
+
+/**
+ * Quita la foto del formulario. La autorización vale solo para la foto mostrada.
+ */
+function quitarFoto() {
+    fotoSeleccionId++;
+    fotoRegistro = '';
+    document.getElementById('fotoPreview').removeAttribute('src');
+    document.getElementById('fotoPreview').style.display = 'none';
+    document.getElementById('fotoQuitar').style.display = 'none';
+    document.getElementById('fotoConsentimientoContainer').style.display = 'none';
+    document.getElementById('fotoConsentimiento').checked = false;
+    document.getElementById('fotoConsentimientoError').classList.remove('visible');
+    document.getElementById('fotoError').classList.remove('visible');
+}
+
+// ========================================
 // TOGGLE: BAUTIZADO
 // ========================================
 
@@ -510,7 +596,6 @@ function submitForm() {
 
     // Recopilar datos
     var formData = collectFormData();
-    console.log('Datos del Censo:', formData);
 
     // Mostrar pantalla de carga
     document.getElementById('step' + currentStep).classList.remove('active');
@@ -541,7 +626,8 @@ function sendToGoogleSheets(formData) {
             try {
                 var result = JSON.parse(text);
                 if (result.result === 'success') {
-                    showSuccessScreen();
+                    showSuccessScreen(formData.foto && result.foto !== 'ok'
+                        ? 'La foto no se pudo guardar, pero el resto de sus datos sí.' : '');
                 } else {
                     console.error('Error del servidor:', result.message);
                     showErrorScreen('Error del servidor: ' + (result.message || 'Respuesta inesperada'));
@@ -572,7 +658,7 @@ function sendToGoogleSheets(formData) {
         .then(function () {
             // Con no-cors no podemos verificar — mostrar éxito con advertencia
             console.warn('Envío realizado en modo no-cors. No se puede verificar el resultado.');
-            showSuccessScreen();
+            showSuccessScreen(formData.foto ? 'No pudimos confirmar si la foto se guardó.' : '');
         })
         .catch(function (error2) {
             console.error('Error en envío alternativo:', error2);
@@ -583,8 +669,13 @@ function sendToGoogleSheets(formData) {
 
 /**
  * Muestra la pantalla de éxito tras enviar correctamente.
+ * @param {string} [avisoFoto] - Aviso si hubo un problema con la foto.
  */
-function showSuccessScreen() {
+function showSuccessScreen(avisoFoto) {
+    var aviso = document.getElementById('fotoAviso');
+    aviso.textContent = avisoFoto || '';
+    aviso.style.display = avisoFoto ? '' : 'none';
+
     document.getElementById('stepLoading').classList.remove('active');
     document.getElementById('stepSuccess').classList.add('active');
 
@@ -603,11 +694,11 @@ function showSuccessScreen() {
         circle.textContent = 'check';
     }
 
-    // Auto-retorno a la pantalla de bienvenida después de 4 segundos
+    // Auto-retorno a la pantalla de bienvenida (4 segundos, o 8 si hay un aviso que leer)
     setTimeout(function () {
         resetForm();
         goToWelcome();
-    }, 4000);
+    }, avisoFoto ? 8000 : 4000);
 }
 
 /**
@@ -677,7 +768,9 @@ function collectFormData() {
         telefono: telefonoCompleto,
         email: document.getElementById('email').value.trim(),
         ministerio: tipoAsistente === 'MIEMBRO' ? document.getElementById('ministerio').value.trim() : '',
-        motivoOracion: document.getElementById('motivoOracion').value.trim()
+        motivoOracion: document.getElementById('motivoOracion').value.trim(),
+        foto: fotoRegistro,
+        consentimientoFoto: document.getElementById('fotoConsentimiento').checked
     };
 }
 
@@ -708,6 +801,7 @@ function resetForm() {
     document.getElementById('ministerioContainer').style.display = 'none';
     document.getElementById('ministerio').value = '';
     document.getElementById('motivoOracion').value = '';
+    quitarFoto();
 
     // Reset teléfono y email
     document.getElementById('codigoPais').value = '+56';
@@ -762,6 +856,9 @@ function resetForm() {
 // La contraseña la valida el backend (propiedad ADMIN_PASSWORD de Apps Script).
 // Aquí solo se guarda en memoria la que escribió el usuario, hasta cerrar la página.
 var adminPassword = '';
+var COLUMNA_FOTO = 17;    // índice de la columna R (ID del archivo en Drive)
+var fichaIndex = null;    // ficha abierta
+var fichaAperturaId = 0;  // descarta respuestas de fichas ya cerradas
 var adminData = [];       // registros cargados
 var adminHeaders = [];    // encabezados
 var editingRow = null;    // fila que se está editando
@@ -915,7 +1012,7 @@ function renderAdminTable() {
     var headerRow = '<tr>';
     headerRow += '<th>#</th>';
     for (var h = 0; h < adminHeaders.length; h++) {
-        headerRow += '<th>' + escapeHtml(adminHeaders[h]) + '</th>';
+        headerRow += '<th>' + escapeHtml(h === COLUMNA_FOTO ? 'Foto' : adminHeaders[h]) + '</th>';
     }
     headerRow += '<th>Acciones</th>';
     headerRow += '</tr>';
@@ -935,9 +1032,13 @@ function renderAdminTable() {
         html += '<td>' + (i + 1) + '</td>';
         for (var j = 0; j < record.values.length; j++) {
             var cellVal = formatDateCell(String(record.values[j] || ''));
+            if (j === COLUMNA_FOTO) {
+                cellVal = cellVal ? 'Sí' : ''; // no mostrar el ID interno
+            }
             html += '<td title="' + escapeHtml(cellVal) + '">' + escapeHtml(cellVal) + '</td>';
         }
         html += '<td class="actions-cell">';
+        html += '<button class="btn-icon--edit" title="Ver ficha" onclick="openFicha(' + i + ')"><span class="material-icons-outlined">badge</span></button>';
         html += '<button class="btn-icon--edit" title="Editar" onclick="openEditModal(' + i + ')"><span class="material-icons-outlined">edit</span></button>';
         html += '<button class="btn-icon--delete" title="Eliminar" onclick="openDeleteModal(' + i + ')"><span class="material-icons-outlined">delete</span></button>';
         html += '</td>';
@@ -983,6 +1084,154 @@ function escapeHtml(str) {
 }
 
 // ========================================
+// FICHA CON FOTO
+// ========================================
+
+/**
+ * Abre la ficha de una persona y carga su foto si tiene.
+ * @param {number} index - Índice en adminData.
+ */
+function openFicha(index) {
+    var values = adminData[index].values;
+    fichaIndex = index;
+
+    var html = '';
+    for (var i = 0; i < Math.min(adminHeaders.length, COLUMNA_FOTO); i++) {
+        var valor = formatDateCell(String(values[i] || ''));
+        html += '<dt>' + escapeHtml(adminHeaders[i]) + '</dt><dd>' + (escapeHtml(valor) || '—') + '</dd>';
+    }
+    document.getElementById('fichaDatos').innerHTML = html;
+    document.getElementById('fichaModal').style.display = '';
+    cargarFotoFicha();
+}
+
+function closeFicha() {
+    document.getElementById('fichaModal').style.display = 'none';
+    document.getElementById('fichaFoto').removeAttribute('src');
+    fichaIndex = null;
+    fichaAperturaId++;
+}
+
+/**
+ * Arma una acción de foto. Incluye los datos visibles de la fila para que el
+ * backend la rechace si la hoja cambió y la fila ya es de otra persona.
+ */
+function payloadFoto(action) {
+    var record = adminData[fichaIndex];
+    return {
+        action: action,
+        row: record.rowNumber,
+        nombre: record.values[3],
+        apellido: record.values[4],
+        fotoId: record.values[COLUMNA_FOTO] || ''
+    };
+}
+
+/**
+ * Muestra una foto o un mensaje en la ficha.
+ */
+function mostrarFotoFicha(dataUrl, mensaje) {
+    var img = document.getElementById('fichaFoto');
+    if (dataUrl) {
+        img.src = dataUrl;
+    } else {
+        img.removeAttribute('src');
+    }
+    img.style.display = dataUrl ? '' : 'none';
+    document.getElementById('fichaFotoEstado').textContent = mensaje || '';
+    var tieneFoto = fichaIndex !== null && adminData[fichaIndex].values[COLUMNA_FOTO];
+    document.getElementById('fichaQuitar').style.display = tieneFoto ? '' : 'none';
+}
+
+function bloquearFicha(bloquear) {
+    var botones = document.querySelectorAll('.ficha-accion');
+    for (var i = 0; i < botones.length; i++) {
+        botones[i].disabled = bloquear;
+    }
+}
+
+function cargarFotoFicha() {
+    var apertura = ++fichaAperturaId;
+    bloquearFicha(false);
+    if (!adminData[fichaIndex].values[COLUMNA_FOTO]) {
+        mostrarFotoFicha('', 'Sin foto');
+        return;
+    }
+    mostrarFotoFicha('', 'Cargando foto...');
+    adminRequest(payloadFoto('getFoto')).then(function (json) {
+        if (apertura !== fichaAperturaId) return;
+        if (json.result === 'success') {
+            mostrarFotoFicha(json.foto);
+        } else {
+            mostrarFotoFicha('', json.message || 'No se pudo cargar la foto');
+        }
+    }).catch(function () {
+        if (apertura !== fichaAperturaId) return;
+        mostrarFotoFicha('', 'No se pudo cargar la foto');
+    });
+}
+
+/**
+ * Reemplaza (o agrega) la foto de la ficha abierta.
+ * @param {HTMLInputElement} input
+ */
+function cambiarFotoFicha(input) {
+    var file = input.files[0];
+    input.value = '';
+    if (!file || fichaIndex === null) return;
+    if (!confirm('¿La persona (o el adulto responsable, si es menor de edad) autorizó guardar esta foto?')) return;
+
+    var apertura = ++fichaAperturaId;
+    bloquearFicha(true);
+    reducirFoto(file).then(function (dataUrl) {
+        if (apertura !== fichaAperturaId) return;
+        guardarFotoFicha(dataUrl);
+    }).catch(function () {
+        if (apertura !== fichaAperturaId) return;
+        bloquearFicha(false);
+        alert('No se pudo leer la imagen. Intente con otra foto (JPG o PNG).');
+    });
+}
+
+function quitarFotoFicha() {
+    if (fichaIndex === null) return;
+    if (!confirm('¿Quitar la foto de esta ficha?')) return;
+    guardarFotoFicha('');
+}
+
+/**
+ * Guarda la foto de la ficha abierta, o la quita si viene vacía.
+ * @param {string} dataUrl
+ */
+function guardarFotoFicha(dataUrl) {
+    var apertura = ++fichaAperturaId;
+    var record = adminData[fichaIndex];
+    var payload = payloadFoto('setFoto');
+    payload.foto = dataUrl;
+    payload.consentimientoFoto = !!dataUrl;
+
+    bloquearFicha(true);
+    mostrarFotoFicha('', dataUrl ? 'Guardando foto...' : 'Quitando foto...');
+    adminRequest(payload).then(function (json) {
+        if (json.result === 'success') {
+            record.values[COLUMNA_FOTO] = json.fotoId;
+            renderAdminTable();
+            filterAdminTable();
+            if (apertura !== fichaAperturaId) return;
+            bloquearFicha(false);
+            mostrarFotoFicha(dataUrl, dataUrl ? '' : 'Sin foto');
+        } else {
+            alert('Error con la foto: ' + (json.message || 'desconocido'));
+            if (apertura === fichaAperturaId) cargarFotoFicha();
+        }
+    }).catch(function () {
+        alert('No se pudo confirmar el cambio de foto. Revise la ficha en la lista actualizada.');
+        closeFicha();
+        loadAdminData();
+    });
+}
+
+// ========================================
 // MODAL EDITAR
 // ========================================
 
@@ -1004,7 +1253,8 @@ function openEditModal(index) {
     var dateColumns = [0, 5];
     var textareaColumns = [16]; // texto largo: conserva los saltos de línea
 
-    for (var i = 0; i < adminHeaders.length; i++) {
+    // La foto se cambia desde la ficha, no aquí
+    for (var i = 0; i < Math.min(adminHeaders.length, COLUMNA_FOTO); i++) {
         var readOnly = (i === 0) ? ' readonly style="background:#f5f5f5; cursor:not-allowed;"' : '';
         var cellValue = formatDateCell(String(record.values[i] || ''));
         var inputType = (dateColumns.indexOf(i) !== -1) ? 'date' : 'text';
@@ -1037,7 +1287,7 @@ function saveEditedRecord() {
     if (!editingRow) return;
 
     var values = [];
-    for (var i = 0; i < adminHeaders.length; i++) {
+    for (var i = 0; i < Math.min(adminHeaders.length, COLUMNA_FOTO); i++) {
         values.push(document.getElementById('editField_' + i).value);
     }
 

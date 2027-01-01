@@ -94,6 +94,38 @@
         </div>
     </div>
 
+    <!-- Modal Ficha -->
+    <div class="modal-overlay" id="fichaModal" style="display: none;">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3><span class="material-icons-outlined">badge</span> Ficha</h3>
+                <button type="button" class="btn-icon" onclick="closeFicha()" title="Cerrar">
+                    <span class="material-icons-outlined">close</span>
+                </button>
+            </div>
+            <div class="modal-body">
+                <div class="ficha-foto">
+                    <img id="fichaFoto" class="ficha-foto__img" alt="Foto de la persona" style="display: none;">
+                    <p id="fichaFotoEstado" class="ficha-foto__estado"></p>
+                    <div class="foto-botones">
+                        <button type="button" class="btn btn--secondary btn--sm btn-camara ficha-accion" onclick="document.getElementById('fichaCamara').click()">
+                            <span class="material-icons-outlined">photo_camera</span> Tomar foto
+                        </button>
+                        <button type="button" class="btn btn--secondary btn--sm ficha-accion" onclick="document.getElementById('fichaGaleria').click()">
+                            <span class="material-icons-outlined">image</span> Elegir imagen
+                        </button>
+                        <button type="button" class="btn btn--secondary btn--sm ficha-accion" id="fichaQuitar" onclick="quitarFotoFicha()" style="display: none;">
+                            <span class="material-icons-outlined">close</span> Quitar foto
+                        </button>
+                    </div>
+                    <input type="file" id="fichaCamara" accept="image/*" capture="environment" onchange="cambiarFotoFicha(this)" hidden>
+                    <input type="file" id="fichaGaleria" accept="image/*" onchange="cambiarFotoFicha(this)" hidden>
+                </div>
+                <dl class="ficha-datos" id="fichaDatos"></dl>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal Confirmar Eliminar -->
     <div class="modal-overlay" id="deleteModal" style="display: none;">
         <div class="modal-card modal-card--sm">

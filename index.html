@@ -165,6 +165,37 @@
                                 </div>
                                 <span class="form-error" id="estadoCivilError">Por favor seleccione su estado civil</span>
                             </div>
+
+                            <div class="form-group form-group--full">
+                                <span class="form-label">
+                                    <span class="material-icons-outlined form-label__icon">photo_camera</span>
+                                    Foto <span class="form-hint--inline">(opcional)</span>
+                                </span>
+                                <div class="foto-campo">
+                                    <img id="fotoPreview" class="foto-preview" alt="Vista previa de la foto" style="display: none;">
+                                    <div class="foto-botones">
+                                        <button type="button" class="btn btn--secondary btn--sm btn-camara" onclick="document.getElementById('fotoCamara').click()">
+                                            <span class="material-icons-outlined">photo_camera</span> Tomar foto
+                                        </button>
+                                        <button type="button" class="btn btn--secondary btn--sm" onclick="document.getElementById('fotoGaleria').click()">
+                                            <span class="material-icons-outlined">image</span> Elegir imagen
+                                        </button>
+                                        <button type="button" class="btn btn--secondary btn--sm" id="fotoQuitar" onclick="quitarFoto()" style="display: none;">
+                                            <span class="material-icons-outlined">close</span> Quitar
+                                        </button>
+                                    </div>
+                                </div>
+                                <input type="file" id="fotoCamara" accept="image/*" capture="user" onchange="seleccionarFoto(this)" hidden>
+                                <input type="file" id="fotoGaleria" accept="image/*" onchange="seleccionarFoto(this)" hidden>
+                                <span class="form-error" id="fotoError"></span>
+                                <div id="fotoConsentimientoContainer" style="display: none;">
+                                    <label class="foto-consentimiento">
+                                        <input type="checkbox" id="fotoConsentimiento" onchange="clearFieldError(this)">
+                                        <span>Autorizo a la Iglesia Cristiana Echaurren 80 a guardar esta foto en la ficha de registro, solo para uso interno. Si es de un menor de edad, declaro ser su madre, padre o adulto responsable.</span>
+                                    </label>
+                                    <span class="form-error" id="fotoConsentimientoError">Para enviar la foto debe autorizar su uso, o bien quitarla</span>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -474,6 +505,7 @@
                         </div>
                         <h2 class="success-title">¡Registro Exitoso!</h2>
                         <p class="success-message">Gracias por registrarte en la Iglesia Cristiana Echaurren 80. Sus datos han sido guardados correctamente.</p>
+                        <p class="success-message foto-aviso" id="fotoAviso" style="display: none;"></p>
                         <button type="button" class="btn btn--primary" onclick="resetForm()">
                             <span class="material-icons-outlined">refresh</span>
                             Registrar otra persona
