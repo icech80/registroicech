@@ -2,7 +2,7 @@
 
 ## 1. Descripción General
 
-Aplicación web de registro (censo) para la **Iglesia Cristiana Echaurren 80** de Santiago, Chile. Permite a miembros y visitas registrar sus datos personales, de contacto, familiares y espirituales a través de un formulario multi-step. Los datos se almacenan en una hoja de cálculo de Google Sheets mediante Google Apps Script. Incluye un panel de administración protegido por contraseña para consultar, editar y eliminar registros.
+Aplicación web de registro (censo) para la **Iglesia Cristiana Echaurren 80** de Santiago, Chile. Permite a miembros y visitas registrar sus datos personales, de contacto, familiares y espirituales, un motivo de oración y una foto opcional, a través de un formulario multi-step. Los datos se almacenan en una hoja de cálculo de Google Sheets y las fotos en una carpeta privada de Google Drive, mediante Google Apps Script. Incluye un panel de administración protegido por contraseña para consultar, editar y eliminar registros, y ver la ficha de cada persona con su foto.
 
 ---
 
@@ -17,13 +17,13 @@ Aplicación web de registro (censo) para la **Iglesia Cristiana Echaurren 80** d
                                                                │
                                                                ▼
                                                   ┌──────────────────────────┐
-                                                  │   Google Sheets          │
-                                                  │   (Base de Datos)        │
+                                                  │   Google Sheets (datos)  │
+                                                  │   Google Drive (fotos)   │
                                                   └──────────────────────────┘
 ```
 
 - **Patrón**: MVC simplificado (Vista: HTML/CSS, Controlador: app.js, Modelo: Google Sheets)
-- **Compatibilidad**: Java 8 / ES5 — se utiliza `var`, `function`, y se evitan arrow functions y template literals para máxima compatibilidad con navegadores antiguos
+- **Compatibilidad**: Estilo cercano a ES5 (`var`, `function`, sin arrow functions ni template literals). Requiere un navegador con `fetch`, `Promise` y `canvas`
 - **Hosting**: Servidor estático (ej. `python -m http.server 8080`) o cualquier hosting web
 
 ---
@@ -57,7 +57,7 @@ Archivo HTML principal. Contiene el formulario de registro multi-step y la panta
 > **Nota**: El botón "Admin" fue removido de la pantalla de bienvenida. El acceso al panel admin es exclusivamente vía URL `/admin.html`.
 
 #### Comportamiento del Paso 1:
-Al iniciar el registro, el Paso 1 muestra **únicamente** la pregunta "¿Es miembro o visita?". Los demás campos (nombre, apellido, fecha de nacimiento, estado civil) aparecen con animación **solo después** de seleccionar una opción. Si se selecciona "Visita", también aparece el campo de iglesia de origen.
+Al iniciar el registro, el Paso 1 muestra **únicamente** la pregunta "¿Es miembro o visita?". Los demás campos (nombre, apellido, fecha de nacimiento, estado civil, foto) aparecen con animación **solo después** de seleccionar una opción. Si se selecciona "Visita", también aparece el campo de iglesia de origen.
 
 #### Secciones principales:
 
@@ -71,7 +71,7 @@ Al iniciar el registro, el Paso 1 muestra **únicamente** la pregunta "¿Es miem
 | Paso 3 | `step3` | Vida Espiritual |
 | Estado de Carga | `stepLoading` | Spinner mientras se envían datos |
 | Estado de Error | `stepError` | Mensaje de error con botón reintentar |
-| Estado de Éxito | `stepSuccess` | Confirmación con auto-retorno (4s) |
+| Estado de Éxito | `stepSuccess` | Confirmación con auto-retorno (4s, u 8s si hay un aviso sobre la foto) |
 | Campos condicionales Paso 1 | `step1Fields` | Campos que aparecen tras seleccionar tipo asistente |
 
 #### Campos del formulario de registro:
@@ -124,7 +124,7 @@ Página independiente para el panel de administración. Accesible vía URL `/adm
 
 #### Contenido:
 - **Login**: Formulario de contraseña centrado en pantalla. Al autenticarse correctamente muestra el dashboard.
-- **Dashboard**: Estadísticas, tabla CRUD con búsqueda, edición y eliminación de registros.
+- **Dashboard**: Estadísticas, tabla CRUD con búsqueda, ficha, edición y eliminación de registros. La columna Foto muestra "Sí" si la persona tiene foto.
 - **Ficha**: Datos de la persona con su foto; permite agregarla, cambiarla o quitarla.
 - **Modales**: Editar registro y confirmar eliminación.
 - **Botones "Cancelar" y "Salir"**: Redirigen a `index.html`.
@@ -156,14 +156,15 @@ Hoja de estilos completa con diseño responsivo. Organizada en secciones:
 4. Barra de progreso (3 pasos con fill animado)
 5. Formulario (grid, inputs, selects, toggles)
 6. Input de teléfono (grupo select + input combinado)
-7. Campos dinámicos de hijos
-8. Estados de carga, error y éxito
-9. Botones (primary, secondary, exit, admin, danger)
-10. Panel de administración (overlay, login, dashboard, stats cards)
-11. Tabla de administración (con divisiones verticales entre columnas)
-12. Modales (editar, eliminar)
-13. Footer
-14. Media queries (`max-width: 768px`, `480px`)
+7. Foto, autorización y ficha
+8. Campos dinámicos de hijos
+9. Estados de carga, error y éxito
+10. Botones (primary, secondary, exit, admin, danger)
+11. Panel de administración (overlay, login, dashboard, stats cards)
+12. Tabla de administración (con divisiones verticales entre columnas)
+13. Modales (ficha, editar, eliminar)
+14. Footer
+15. Media queries (`max-width: 768px`, `480px`)
 
 ---
 
@@ -213,9 +214,9 @@ var deletingRow = null;    // Fila a eliminar
 | Función | Descripción |
 |---|---|
 | `validateCurrentStep()` | Router de validación según `currentStep` |
-| `validateStep1()` | Valida: tipoAsistente, nombre, apellido, fechaNacimiento, estadoCivil |
-| `validateStep2()` | Valida: dirección, comuna, teléfono (regex: 7-15 dígitos), email (regex) |
-| `validateStep3()` | Valida: bautizado |
+| `validateStep1()` | Valida: tipoAsistente, nombre, apellido; fechaNacimiento y estadoCivil (solo miembros); autorización (solo si hay foto) |
+| `validateStep2()` | Valida: dirección y comuna (solo miembros), teléfono (regex: 7-15 dígitos), email (regex) |
+| `validateStep3()` | Valida: bautizado (solo miembros) |
 | `showFieldError(fieldId, message)` | Muestra error visual en un campo |
 | `clearFieldError(field)` | Limpia error visual de un campo |
 
@@ -248,7 +249,10 @@ var deletingRow = null;    // Fila a eliminar
 | `quitarFoto()` | Quita la foto y la autorización |
 | `openFicha(index)` / `closeFicha()` | Abre o cierra la ficha en el panel admin |
 | `cargarFotoFicha()` | Pide la foto al backend (`getFoto`) |
-| `cambiarFotoFicha(input)` / `quitarFotoFicha()` | Cambia o quita la foto desde la ficha (`setFoto`) |
+| `cambiarFotoFicha(input)` / `quitarFotoFicha()` | Cambia o quita la foto desde la ficha, previa confirmación |
+| `guardarFotoFicha(dataUrl)` | Envía el cambio al backend (`setFoto`) y actualiza la tabla |
+| `payloadFoto(action)` | Arma la petición con fila, nombre, apellido e ID de foto |
+| `mostrarFotoFicha(dataUrl, mensaje)` / `bloquearFicha(bloquear)` | Actualizan la imagen, el mensaje y los botones de la ficha |
 
 #### Funciones — Envío de Datos:
 
@@ -257,7 +261,7 @@ var deletingRow = null;    // Fila a eliminar
 | `submitForm()` | Valida, recopila datos, muestra loading, envía |
 | `collectFormData()` | Retorna objeto con todos los datos del formulario |
 | `sendToGoogleSheets(formData)` | Envía vía fetch, con fallback a `no-cors` |
-| `showSuccessScreen()` | Muestra éxito, auto-retorno a bienvenida en 4s |
+| `showSuccessScreen(avisoFoto)` | Muestra éxito, auto-retorno a bienvenida en 4s (8s si hay aviso de foto) |
 | `showErrorScreen(detalle)` | Muestra error con detalle opcional |
 | `retrySubmit()` | Reintenta envío |
 | `resetForm()` | Limpia todo el formulario y estados |
@@ -325,6 +329,7 @@ Código backend para Google Apps Script. Contiene instrucciones de instalación 
 #### Configuración:
 - **Spreadsheet ID**: `1qYS5TvPPpKJPcFDgYRm81ja3GgtNDCpwIExAzQqN714`
 - **Hoja**: Primera hoja del spreadsheet (`getSheets()[0]`)
+- **Propiedades del script** (no están en el código): `ADMIN_PASSWORD` (ver 6.7) y `CARPETA_FOTOS_ID` (la crea `configurarFotos()`, ver 6.8)
 
 #### Estructura de columnas en Google Sheets:
 
@@ -379,6 +384,17 @@ Maneja 6 tipos de acciones según el campo `action` del JSON recibido. **Todas l
 - `getFoto` y `setFoto` se rechazan si la fila ya no corresponde a la persona que mostraba el panel.
 - Al eliminar un registro, o cambiar o quitar su foto, el archivo anterior va a la papelera de Drive.
 
+#### Funciones de apoyo del backend:
+
+| Función | Descripción |
+|---|---|
+| `rechazarSiNoEsAdmin(password)` | Retorna `null` si la contraseña es correcta, o la respuesta de error |
+| `respuestaJson(objeto)` | Arma la respuesta JSON |
+| `obtenerRegistros(sheet)` | Responde la acción `getAll` |
+| `obtenerFoto(sheet, data)` / `cambiarFoto(sheet, data)` | Responden `getFoto` y `setFoto` |
+| `filaCoincide(sheet, data)` | Comprueba que la fila siga siendo la misma persona y foto |
+| `enviarFotoAPapelera(fotoId)` | Envía una foto a la papelera; si falla, solo lo registra |
+
 #### Función `comoTexto(valor)`:
 
 Antepone un apóstrofo (`'`) a los valores que empiezan con `+`, `-`, `=` o `@`. Sin esto, Sheets interpreta `+56 912345678` como fórmula y la celda muestra error. El apóstrofo no se ve en la celda y `getValues()` no lo devuelve, así que el panel admin muestra el número tal cual.
@@ -429,7 +445,9 @@ Bienvenida → [Clic "Registrar"]
     → Paso 2 (Contacto y Familia) → [Validar] → [Siguiente]
     → Paso 3 (Vida Espiritual) → [Validar] → [Enviar]
     → Loading → fetch POST a Google Apps Script
+        → (si hay foto) Se guarda en Drive antes de agregar la fila
         → Éxito: Pantalla de éxito → Auto-retorno a Bienvenida (4s)
+        → Éxito, pero la foto falló: Pantalla de éxito con aviso (8s)
         → Error: Pantalla de error → [Reintentar] o [Volver]
 ```
 
@@ -446,6 +464,8 @@ Navegar a /admin.html
             → Renderiza estadísticas (Total / Miembros / Visitas)
             → Renderiza tabla con todos los registros
             → [Buscar]: Filtra tabla en tiempo real
+            → [Ver ficha]: Datos y foto → POST action=getFoto
+                → [Tomar foto / Elegir imagen / Quitar foto]: Confirmar → POST action=setFoto
             → [Editar]: Modal con campos editables → POST action=update
             → [Eliminar]: Modal confirmación → POST action=delete
             → [Actualizar]: Recarga datos
@@ -496,6 +516,7 @@ Acceder a: `http://localhost:8080`
 6. Copiar la URL generada
 7. Pegarla en `js/app.js` → variable `GOOGLE_SCRIPT_URL`
 8. Definir la contraseña del panel (ver 6.7)
+9. Activar las fotos (ver 6.8) y publicar una nueva versión (ver 6.6)
 
 ### 6.4 Encabezados de la Hoja de Cálculo (Fila 1)
 
@@ -539,18 +560,42 @@ Cada vez que se modifique `google-apps-script.js`:
 
 El cambio rige de inmediato, sin volver a implementar. Si la propiedad no existe, el panel queda bloqueado. **No escribir la contraseña en el código ni en este documento**: el repositorio es público.
 
+### 6.8 Activar las Fotos (una sola vez)
+
+1. En Apps Script, en el menú de funciones junto a **Depurar**, elegir `configurarFotos` (no `doPost`)
+2. Presionar **Ejecutar** y autorizar el acceso a Google Drive con la cuenta contacto@icech80.cl
+   - Si Google avisa que la aplicación no está verificada: **Configuración avanzada → Ir a (nombre del proyecto)**
+3. Confirmar que el registro de ejecución diga `Listo. Carpeta de fotos: ...`
+4. Publicar una nueva versión (ver 6.6)
+
+La carpeta "Fotos Censo Iglesia (privado)" no debe compartirse. Ejecutar la función de nuevo no crea otra carpeta.
+
+### 6.9 Problemas Frecuentes
+
+| Síntoma | Causa y solución |
+|---|---|
+| El registro de ejecución solo dice "Se inició" y "Se completó" | Se ejecutó otra función (ej: `doPost`). Elegir `configurarFotos` en el menú. No se daña nada |
+| "Falta configurar la propiedad ADMIN_PASSWORD" al entrar al panel | Crear la propiedad (ver 6.7) |
+| El formulario avisa que la foto no se pudo guardar | Falta ejecutar `configurarFotos`, autorizar Drive o publicar la nueva versión. El detalle está en Apps Script → **Ejecuciones** |
+| "El registro cambió..." en la ficha | La hoja se modificó después de cargar el panel. Cerrar la ficha y presionar **Actualizar** |
+| Un campo nuevo no llega a la hoja | El Apps Script publicado es antiguo: repetir 6.6 con **Nueva versión** |
+| El sitio muestra la versión anterior | Esperar 1-2 minutos y recargar con Ctrl+F5 |
+| El teléfono aparece como error en la hoja | Ejecutar `repararTelefonos` una vez |
+
 ---
 
 ## 7. Seguridad
 
 | Aspecto | Implementación |
 |---|---|
-| Contraseña Admin | Propiedad `ADMIN_PASSWORD` de Apps Script; el backend la valida en cada listado, edición y eliminación |
+| Contraseña Admin | Propiedad `ADMIN_PASSWORD` de Apps Script; el backend la valida en cada listado, edición, eliminación y operación con fotos |
 | Prevención XSS | `escapeHtml()` en todas las inserciones dinámicas de HTML |
 | CORS | Google Apps Script maneja CORS; fallback a `no-cors` si falla |
 | Validación de email | Regex del lado del cliente |
 | Validación de teléfono | Regex del lado del cliente (7-15 dígitos) |
 | Fotos | Carpeta privada de Drive, sin enlaces públicos; solo se ven en el panel con contraseña. No compartir la carpeta |
+| Autorización de fotos | Casilla obligatoria si hay foto; el backend también la exige y anota la fecha en la descripción del archivo |
+| Datos sensibles | El censo guarda datos religiosos, motivos de oración y fotos: limitar quién conoce la contraseña y quién accede a la hoja |
 | Google Apps Script | Validación de rango de filas antes de editar/eliminar |
 
 > **Nota**: La contraseña antigua, que estaba en `app.js`, sigue visible en el historial público de Git. No reutilizarla.
@@ -572,10 +617,11 @@ Agregar estilos si el campo tiene un diseño especial (ej: grupo de inputs combi
 2. Agregar el campo en `collectFormData()`
 3. Agregar limpieza en `resetForm()`
 4. Actualizar los índices de `dateColumns` en `openEditModal()` si cambia el orden de columnas
+5. La foto (R) debe seguir siendo la última columna visible para `openEditModal()`, `saveEditedRecord()` y `openFicha()`, que recorren solo hasta `COLUMNA_FOTO`. Si el campo nuevo va antes de la foto, mover también la columna en la hoja y actualizar `COLUMNA_FOTO` (17 en `app.js`, que cuenta desde 0; 18 en Apps Script, que cuenta desde 1)
 
 ### Paso 4: `google-apps-script.js`
 1. Agregar el campo en el `appendRow` de la sección "NUEVO REGISTRO"
-2. Actualizar el número de columnas en los `getRange` de `obtenerRegistros` (actualmente 18)
+2. Actualizar el número de columnas en los `getRange` de `obtenerRegistros` (actualmente 18) y el `slice(0, 17)` de la acción `update`
 3. Actualizar las instrucciones de encabezados en los comentarios
 
 ### Paso 5: Google Sheets
@@ -620,6 +666,7 @@ Santiago, Providencia, Las Condes, Ñuñoa, Macul, La Florida, Puente Alto, Maip
 | JavaScript (ES5) | Lógica del frontend |
 | Google Apps Script | Backend (API REST) |
 | Google Sheets | Base de datos |
+| Google Drive | Almacenamiento privado de fotos |
 | Google Fonts | Tipografías (Inter, Playfair Display) |
 | Material Icons | Iconografía |
 | Fetch API | Comunicación HTTP con el backend |
@@ -682,8 +729,11 @@ github-recovery-codes.txt            # Códigos de recuperación (sensible)
 # Ver estado de cambios
 git status
 
-# Agregar todos los cambios
-git add .
+# Agregar los archivos modificados (solo los que ya están en el repositorio)
+git add -u
+
+# Agregar un archivo nuevo, indicando su nombre
+git add nombre-del-archivo
 
 # Hacer commit con mensaje descriptivo
 git commit -m "Descripción del cambio"
@@ -696,6 +746,8 @@ git log --oneline
 ```
 
 > **Nota**: Al hacer `git push`, GitHub Pages se actualiza automáticamente en 1-2 minutos.
+
+> **No usar `git add .`**: subiría cualquier archivo que esté en la carpeta. El repositorio es público y GitHub rechaza archivos de más de 100 MB.
 
 ---
 
